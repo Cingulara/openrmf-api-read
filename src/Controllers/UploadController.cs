@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Http;
 using System.Xml;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
-using NATS.Client;
+using NATS.Client.Core;
 using Microsoft.AspNetCore.Authorization;
 using Newtonsoft.Json;
 
@@ -27,7 +27,7 @@ namespace openrmf_read_api.Controllers
 	    private readonly IArtifactRepository _artifactRepo;
 	    private readonly ISystemGroupRepository _systemRepo;
       private readonly ILogger<UploadController> _logger;
-      private readonly IConnection _msgServer;
+      private readonly INatsClient _msgServer;
 
         public UploadController(IArtifactRepository artifactRepo, ILogger<UploadController> logger, IOptions<NATSServer> msgServer, ISystemGroupRepository systemRepo )
         {
@@ -114,7 +114,7 @@ namespace openrmf_read_api.Controllers
                         SCAPRuleResultSet results = SCAPScanResultLoader.LoadSCAPScan(xmlfile);
                         // get the rawChecklist data so we can move on
                         // generate a new checklist from a template based on the type and revision
-                        checklistRecords = SCAPScanResultLoader.GenerateChecklistData(results);
+                        checklistRecords = await SCAPScanResultLoader.GenerateChecklistData(results);
                       }
                     }
                     else if (file.FileName.ToLower().EndsWith(".ckl")) {
@@ -277,23 +277,23 @@ namespace openrmf_read_api.Controllers
                         // publish to the openrmf save message the artifactId we can use
                         if (!updatedChecklist) {
                           _logger.LogInformation("UploadNewChecklist() publish a message on a new checklist {0} for the scoring of it.", file.FileName.ToLower());
-                          _msgServer.Publish("openrmf.checklist.save.new", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
+                          await _msgServer.PublishAsync("openrmf.checklist.save.new", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
                           // publish to update the system checklist count
                           _logger.LogInformation("UploadNewChecklist() publish a message on a new checklist {0} for updating the count of checklists in the system.", file.FileName.ToLower());
-                          _msgServer.Publish("openrmf.system.count.add", Encoding.UTF8.GetBytes(record.systemGroupId));
-                          _msgServer.Flush();
+                          await _msgServer.PublishAsync("openrmf.system.count.add", Encoding.UTF8.GetBytes(record.systemGroupId));
+                          await _msgServer.PingAsync();
 
                           // publish an audit event
                           _logger.LogInformation("UploadNewChecklist() publish an audit message on a new checklist {0}.", file.FileName.ToLower());
                           Audit newAudit = GenerateAuditMessage(claim, "add checklist");
                           newAudit.message = string.Format("UploadNewChecklist() uploaded a new checklist {0} {1} in system group ({2}) {3}.", file.FileName.ToLower(),record.title, sg.InternalId.ToString(), sg.title);
                           newAudit.url = "POST /";
-                          _msgServer.Publish("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                          _msgServer.Flush();
+                          await _msgServer.PublishAsync("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                          await _msgServer.PingAsync();
                         } else { // send a different message, this is an update
                           _logger.LogInformation("UploadNewChecklist({0}) publishing the updated checklist for scoring", oldArtifact.InternalId.ToString());
-                          _msgServer.Publish("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(oldArtifact.InternalId.ToString()));
-                          _msgServer.Flush();
+                          await _msgServer.PublishAsync("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(oldArtifact.InternalId.ToString()));
+                          await _msgServer.PingAsync();
                           _logger.LogInformation("Called UploadNewChecklist() with an updated checklist {0} successfully", oldArtifact.InternalId.ToString());
                           
                           // publish an audit event
@@ -301,8 +301,8 @@ namespace openrmf_read_api.Controllers
                           Audit newAudit = GenerateAuditMessage(claim, "update checklist");
                           newAudit.message = string.Format("UploadNewChecklist() updated checklist {0} {1} with file {2} in system group ({3}) {4}.", oldArtifact.InternalId.ToString(), oldArtifact.title, file.FileName.ToLower(), sg.InternalId.ToString(), sg.title);
                           newAudit.url = "POST /";
-                          _msgServer.Publish("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                          _msgServer.Flush();
+                          await _msgServer.PublishAsync("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                          await _msgServer.PingAsync();
                         }
                     } // for each baseline SCAP to checklist, each checklist ckl, or each checklist in a combined CKL file
                 }
@@ -355,7 +355,7 @@ namespace openrmf_read_api.Controllers
                 }
 
                 // go get this as a template ID and if not valid, return NotFound() as well
-                string rawChecklist =  NATSClient.GetArtifactByTemplateTitle(templateId);
+                string rawChecklist =  await NATSClient.GetArtifactByTemplateTitle(templateId);
                 if (string.IsNullOrEmpty(rawChecklist)) {
                     _logger.LogWarning("CreateNewChecklist() passed an invalid templateId {0}.", templateId);
                     return NotFound();
@@ -388,19 +388,19 @@ namespace openrmf_read_api.Controllers
                 // publish to the openrmf save message the artifactId we can use
                 if (record != null)
                 _logger.LogInformation("CreateNewChecklist() publish a message on a new checklist {0} for the scoring of it.", record.title);
-                _msgServer.Publish("openrmf.checklist.save.new", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
+                await _msgServer.PublishAsync("openrmf.checklist.save.new", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
                 // publish to update the system checklist count
                 _logger.LogInformation("CreateNewChecklist() publish a message on a new checklist {0} for updating the count of checklists in the system.", newArtifact.title);
-                _msgServer.Publish("openrmf.system.count.add", Encoding.UTF8.GetBytes(record.systemGroupId));
-                _msgServer.Flush();
+                await _msgServer.PublishAsync("openrmf.system.count.add", Encoding.UTF8.GetBytes(record.systemGroupId));
+                await _msgServer.PingAsync();
 
                 // publish an audit event
                 _logger.LogInformation("CreateNewChecklist() publish an audit message on a new checklist {0}.", newArtifact.title);
                 Audit newAudit = GenerateAuditMessage(claim, "add checklist");
                 newAudit.message = string.Format("CreateNewChecklist() created a new checklist {0} in system group ({1}) {2}.", record.title, sg.InternalId.ToString(), sg.title);
                 newAudit.url = string.Format("POST /{0}/template/{1}", systemGroupId, templateId);
-                _msgServer.Publish("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                _msgServer.Flush();
+                await _msgServer.PublishAsync("openrmf.audit.upload", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                await _msgServer.PingAsync();
 
                 _logger.LogInformation("Called CreateNewChecklist() for checklist {0} successfully", newArtifact.title);
                 return Ok();

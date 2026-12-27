@@ -281,7 +281,7 @@ namespace openrmf_read_api.Controllers
             if (!string.IsNullOrEmpty(cciid)) {
                 try {
                     _logger.LogInformation("Calling GetCCIItem({0})", cciid);
-                    var result = NATSClient.GetCCIItemReferences(cciid);
+                    var result = await NATSClient.GetCCIItemReferences(cciid);
                     if (result != null) {
                         _logger.LogInformation("Called GetCCIItem({0}) successfully", cciid);
                         return Ok(result);

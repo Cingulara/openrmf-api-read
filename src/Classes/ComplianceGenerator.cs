@@ -22,7 +22,7 @@ namespace openrmf_read_api.Classes
         //        match up the CCI to the NIST, then get the status, checklist and ID, STIG ID , VULN ID, and type and return it
 
           // Call the NATS subscription to get all CCI to NIST Major Controls
-          List<CciItem> cciItems = NATSClient.GetCCIListing();
+          List<CciItem> cciItems = await NATSClient.GetCCIListing();
           // list of the NIST controls down to the index-to-CCI level we cycle through
           List<NISTControl> controls = CreateListOfNISTControls(cciItems);
           // the end result grouped by control and listing checklists and their status
@@ -52,7 +52,7 @@ namespace openrmf_read_api.Classes
           // this routine uses "API to API" messaging via NATS to get the list of checklists per system, each checklist, 
           // as well as the controls that we need to run against for generating compliance
           if (checklists != null && checklists.Count > 0) {
-            controlSet = NATSClient.GetControlRecords(filter, pii);
+            controlSet = await NATSClient.GetControlRecords(filter, pii);
             foreach (Artifact art in checklists) {
               if (art != null) {
                 // load the XML class structure

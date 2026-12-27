@@ -13,15 +13,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Prometheus;
-using NATS.Client;
+using NATS.Net;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
 
 using openrmf_read_api.Models;
 using openrmf_read_api.Data;
+using openrmf_read_api.Classes;
 using NLog.Web;
 using NLog;
 
@@ -45,7 +46,7 @@ namespace openrmf_read_api
             BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.CSharpLegacy));
 
             NLog.LogManager.Configuration = new NLog.Config.XmlLoggingConfiguration("nlog.config");
-            var logger = NLog.LogManager.Setup().LoadConfigurationFromAppSettings().GetCurrentClassLogger();
+            NLog.LogManager.Setup().LoadConfigurationFromAppSettings().GetCurrentClassLogger();
             // Register the database components
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DBTYPE")) || Environment.GetEnvironmentVariable("DBTYPE").ToLower() == "mongo") {
                 services.Configure<Settings>(options =>
@@ -55,48 +56,9 @@ namespace openrmf_read_api
                 });
             }
             
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 1000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                logger.Info("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject);
-            };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                logger.Info("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers);
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                logger.Info("Connection Closed: {0}", events.Conn.ConnectedUrl);
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                logger.Info("Connection Reconnected: {0}", events.Conn.ConnectedUrl);
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                logger.Info("Connection Disconnected: {0}", events.Conn.ConnectedUrl);
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection conn = cf.CreateConnection(opts);
-
-            // setup the NATS server
-            services.Configure<NATSServer>(options =>
-            {
-                options.connection = conn;
-            });
+            services.AddSingleton<NatsClient>(_ => NATSClient.GetNATSClient());
+            services.AddOptions<NATSServer>()
+                .Configure<NatsClient>((options, client) => options.connection = client);
 
             // add repositories
             services.AddTransient<IArtifactRepository, ArtifactRepository>();

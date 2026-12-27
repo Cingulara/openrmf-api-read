@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
-using NATS.Client;
+using NATS.Client.Core;
 using openrmf_read_api.Controllers;
 using openrmf_read_api.Data;
 using openrmf_read_api.Models;
@@ -154,7 +154,7 @@ public class ControllerBehaviorTests
     {
         var artifactRepo = new Mock<IArtifactRepository>();
         var systemRepo = new Mock<ISystemGroupRepository>();
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new UploadController(artifactRepo.Object, MockLogger<UploadController>(), options, systemRepo.Object);
 
@@ -170,7 +170,7 @@ public class ControllerBehaviorTests
         var systemRepo = new Mock<ISystemGroupRepository>();
         systemRepo.Setup(r => r.GetSystemGroup("sys-404")).ReturnsAsync((SystemGroup)null!);
 
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new UploadController(artifactRepo.Object, MockLogger<UploadController>(), options, systemRepo.Object);
         AttachUserClaim(sut);
@@ -188,14 +188,32 @@ public class ControllerBehaviorTests
         artifactRepo.Setup(r => r.GetArtifact("a1")).ReturnsAsync((Artifact)null!);
 
         var systemRepo = new Mock<ISystemGroupRepository>();
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new SaveController(artifactRepo.Object, systemRepo.Object, MockLogger<SaveController>(), options);
 
         var result = await sut.DeleteArtifact("a1");
 
         Assert.IsType<NotFoundResult>(result);
-        msgConnection.Verify(c => c.Publish(It.IsAny<string>(), It.IsAny<byte[]>()), Times.Never);
+        msgConnection.Verify(c => c.PublishAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<NatsHeaders>(), It.IsAny<string>(), It.IsAny<INatsSerialize<byte[]>>(), It.IsAny<NatsPubOpts>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SaveController_DeleteArtifact_ReturnsBadRequest_WhenPublishingFails()
+    {
+        var artifactRepo = new Mock<IArtifactRepository>();
+        artifactRepo.Setup(r => r.GetArtifact("a1")).ReturnsAsync(new Artifact { systemGroupId = "s1" });
+        artifactRepo.Setup(r => r.DeleteArtifact("a1")).ReturnsAsync(true);
+        var msgConnection = new Mock<INatsClient>();
+        msgConnection.Setup(c => c.PublishAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<NatsHeaders>(),
+                It.IsAny<string>(), It.IsAny<INatsSerialize<byte[]>>(), It.IsAny<NatsPubOpts>(),
+                It.IsAny<System.Threading.CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("NATS unavailable"));
+        var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
+        var sut = new SaveController(artifactRepo.Object, Mock.Of<ISystemGroupRepository>(), MockLogger<SaveController>(), options);
+        sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+        Assert.IsType<BadRequestResult>(await sut.DeleteArtifact("a1"));
     }
 
     [Fact]
@@ -205,7 +223,7 @@ public class ControllerBehaviorTests
         artifactRepo.Setup(r => r.GetArtifact("a1")).ThrowsAsync(new InvalidOperationException("db failure"));
 
         var systemRepo = new Mock<ISystemGroupRepository>();
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new SaveController(artifactRepo.Object, systemRepo.Object, MockLogger<SaveController>(), options);
 
@@ -221,14 +239,14 @@ public class ControllerBehaviorTests
         var systemRepo = new Mock<ISystemGroupRepository>();
         systemRepo.Setup(r => r.GetSystemGroup("sys-none")).ReturnsAsync((SystemGroup)null!);
 
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new SaveController(artifactRepo.Object, systemRepo.Object, MockLogger<SaveController>(), options);
 
         var result = await sut.UpdateSystem("sys-none", "title", "desc", null!);
 
         Assert.IsType<NotFoundResult>(result);
-        msgConnection.Verify(c => c.Publish(It.IsAny<string>(), It.IsAny<byte[]>()), Times.Never);
+        msgConnection.Verify(c => c.PublishAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<NatsHeaders>(), It.IsAny<string>(), It.IsAny<INatsSerialize<byte[]>>(), It.IsAny<NatsPubOpts>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -238,14 +256,14 @@ public class ControllerBehaviorTests
         var systemRepo = new Mock<ISystemGroupRepository>();
         systemRepo.Setup(r => r.GetSystemGroup("sys-none")).ReturnsAsync((SystemGroup)null!);
 
-        var msgConnection = new Mock<IConnection>();
+        var msgConnection = new Mock<INatsClient>();
         var options = Microsoft.Extensions.Options.Options.Create(new NATSServer { connection = msgConnection.Object });
         var sut = new SaveController(artifactRepo.Object, systemRepo.Object, MockLogger<SaveController>(), options);
 
         var result = await sut.DeleteSystemPatchScanFile("sys-none");
 
         Assert.IsType<NotFoundResult>(result);
-        msgConnection.Verify(c => c.Publish(It.IsAny<string>(), It.IsAny<byte[]>()), Times.Never);
+        msgConnection.Verify(c => c.PublishAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<NatsHeaders>(), It.IsAny<string>(), It.IsAny<INatsSerialize<byte[]>>(), It.IsAny<NatsPubOpts>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
     }
 
     private static ILogger<T> MockLogger<T>()

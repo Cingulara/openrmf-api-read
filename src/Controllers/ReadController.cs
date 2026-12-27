@@ -75,7 +75,7 @@ namespace openrmf_read_api.Controllers
                     // used to store the allowed checklists
                     List<string> allowedChecklists = new List<string>();
                     bool allowChecklist = false;
-                    List<Score> scoreListing = NATSClient.GetSystemScores(systemGroupId);
+                    List<Score> scoreListing = await NATSClient.GetSystemScores(systemGroupId);
                     // get the list of scores for all of them
                     if (scoreListing != null && scoreListing.Count > 0) {
                         // see for each if they should be included
@@ -199,7 +199,7 @@ namespace openrmf_read_api.Controllers
                         foreach (Artifact art in artifacts.OrderBy(x => x.title).OrderBy(y => y.systemTitle).ToList()) {
                             //art.CHECKLIST = ChecklistLoader.LoadChecklist(art.rawChecklist);
                             try {
-                                checklistScore = NATSClient.GetChecklistScore(art.InternalId.ToString());
+                                checklistScore = await NATSClient.GetChecklistScore(art.InternalId.ToString());
                             }
                             catch (Exception ex) {
                                 _logger.LogWarning(ex, "No score found for artifact {0}", art.InternalId.ToString());
@@ -419,7 +419,7 @@ namespace openrmf_read_api.Controllers
                     // If we are filtering at all then use the filter
                     // Otherwise send the whole list
                     if (!naf || !open || !na || !nr || !cat1 || !cat2 || !cat3) {
-                        List<Score> scoreListing = NATSClient.GetSystemScores(systemGroupId);
+                        List<Score> scoreListing = await NATSClient.GetSystemScores(systemGroupId);
                         // get the list of scores for all of them
                         if (scoreListing != null && scoreListing.Count > 0) {
                             // see for each if they should be included
@@ -1030,7 +1030,7 @@ namespace openrmf_read_api.Controllers
                             art.CHECKLIST = ChecklistLoader.LoadChecklist(art.rawChecklist);
                             try {
                                 _logger.LogInformation("ExportSystemTestPlan({0}) getting checklist data and scores for {1}", systemGroupId, art.title);
-                                checklistScore = NATSClient.GetChecklistScore(art.InternalId.ToString());
+                                checklistScore = await NATSClient.GetChecklistScore(art.InternalId.ToString());
                             }
                             catch (Exception ex) {
                                 _logger.LogWarning(ex, "No score found for artifact {0}", art.InternalId.ToString());
@@ -1504,7 +1504,7 @@ namespace openrmf_read_api.Controllers
                             // put all VULNs in here to order later
                             List<VulnerabilityReport> vulnerabilities = new List<VulnerabilityReport>();
                             _logger.LogInformation("ExportSystemPOAM({0}) reading the list of all CCI to NIST controls.", systemGroupId);
-                            List<CciItem> cciList = NATSClient.GetCCIListing();
+                            List<CciItem> cciList = await NATSClient.GetCCIListing();
                             _logger.LogInformation("ExportSystemPOAM({0}) cycling through the checklists to get all Open or N/R vulnerabilities.", systemGroupId);
                             VulnerabilityReport vulnReport;
                             string hostname;
@@ -1800,7 +1800,7 @@ namespace openrmf_read_api.Controllers
                     // used to store the allowed checklists
                     List<string> allowedChecklists = new List<string>();
                     bool allowChecklist = false;
-                    List<Score> scoreListing = NATSClient.GetSystemScores(systemGroupId);
+                    List<Score> scoreListing = await NATSClient.GetSystemScores(systemGroupId);
                     // get the list of scores for all of them
                     if (scoreListing != null && scoreListing.Count > 0) {
                         // see for each if they should be included
@@ -2153,7 +2153,7 @@ namespace openrmf_read_api.Controllers
                             // as we are only exporting through VULN IDs that are related to that CCI
                             if (!string.IsNullOrEmpty(ctrl)) {
                                 _logger.LogInformation("ExportChecklist() generating the CCI Listing for {0}", ctrl);
-                                cciList = NATSClient.GetCCIListing(ctrl);
+                                cciList = await NATSClient.GetCCIListing(ctrl);
                             }
 
                             // cycle through the vulnerabilities to export into columns                            
@@ -2401,7 +2401,7 @@ namespace openrmf_read_api.Controllers
                     art = await _artifactRepo.GetArtifact(id);
                     art.CHECKLIST = ChecklistLoader.LoadChecklist(art.rawChecklist);
                     // go get the list of CCIs to look for
-                    List<string> cciList = NATSClient.GetCCIListing(control);
+                    List<string> cciList = await NATSClient.GetCCIListing(control);
                     if (cciList != null) {
                         List<string> vulnIds = new List<string>();
                         // for each string in the listing, find all VULN Ids where you have the CCI listed

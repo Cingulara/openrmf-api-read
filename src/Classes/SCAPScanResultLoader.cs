@@ -196,8 +196,8 @@ namespace openrmf_read_api.Models
         /// </summary>
         /// <param name="results">The results list of pass and fail information rules from the SCAP scan</param>
         /// <returns>A checklist raw XML string, if found</returns>
-        public static List<BaselineScanResult> GenerateChecklistData(SCAPRuleResultSet results) {
-            string checklistString = NATSClient.GetArtifactByTemplateTitle(results.title);
+        public static async System.Threading.Tasks.Task<List<BaselineScanResult>> GenerateChecklistData(SCAPRuleResultSet results) {
+            string checklistString = await NATSClient.GetArtifactByTemplateTitle(results.title);
             List<BaselineScanResult> checklistRecords = new List<BaselineScanResult>();
             BaselineScanResult checklistRecord = new BaselineScanResult();
             // generate the checklist from reading the template in using a Request/Reply to openrmf.template.read

@@ -23,8 +23,8 @@ This is the openRMF Read API for reading a checklist and all its metadata we sto
 * /swagger/ gives you the API structure.
 
 ## Making your local Docker image
-* make build
-* make latest
+make docker
+make dockerhub
 
 ## creating the user
 * ~/mongodb/bin/mongo 'mongodb://root:myp2ssw0rd@localhost'
@@ -42,6 +42,12 @@ Using NATS from Synadia to have a messaging backbone and eventual consistency. C
 * openrmf.compliance.cci.control return a list of vulnerability IDs based on the control
 * openrmf.scores.system get scores for all checklists in a system
 * openrmf.compliance.cci get a list of all CCI items
+
+The API uses NATS.Net 3.3.1 and connects to `NATSSERVERURL`. Its publish connection
+is shared for the lifetime of the application; request/reply calls use short-lived
+connections. To run the NATS integration tests, start an isolated NATS server and run
+`NATS_INTEGRATION_TESTS=1 NATSSERVERURL=nats://localhost:4222 dotnet test tests/openrmf-api-read-tests.csproj`
+from the repository root.
 
 More will follow as this expands for auditing, logging, etc.
 

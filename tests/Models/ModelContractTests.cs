@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using NATS.Client;
+using NATS.Client.Core;
 using openrmf_read_api.Models;
 using Xunit;
 
@@ -75,7 +75,7 @@ public class ModelContractTests
     public void NatsServer_FieldAssignment_WorksWithMoqLikeUsage()
     {
         var model = new NATSServer();
-        var connectionMock = new Moq.Mock<IConnection>();
+        var connectionMock = new Moq.Mock<INatsClient>();
 
         model.connection = connectionMock.Object;
 
