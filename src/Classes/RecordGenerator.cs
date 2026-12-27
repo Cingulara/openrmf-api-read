@@ -28,6 +28,14 @@ namespace openrmf_read_api.Classes
         public static string SanitizeData (string rawdata) {
             return rawdata.Replace("\t","");
         }
+
+        public static string GenerateChecklistAssetSection(ASSET asset)
+        {
+            return string.Format("<CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT>{12}</TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
+                asset.ROLE, asset.ASSET_TYPE, asset.MARKING, asset.HOST_NAME, asset.HOST_IP,
+                asset.HOST_MAC, asset.HOST_FQDN, asset.TECH_AREA, asset.TARGET_KEY,
+                asset.WEB_OR_DATABASE, asset.WEB_DB_SITE, asset.WEB_DB_INSTANCE, asset.TARGET_COMMENT);
+        }
         
         # region XML Checklist V2
         // this parses the text and system, generates the pieces, and returns the artifact to save
@@ -135,11 +143,8 @@ namespace openrmf_read_api.Classes
             // save the new serialized checklist record to the database
             finalXML = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
             string rawChecklist = finalXML.Substring(finalXML.IndexOf("<STIGS>")); // save the rest but redo the top part
-            rawChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT>{12}</TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
-                cklFinal.ASSET.ROLE, cklFinal.ASSET.ASSET_TYPE, cklFinal.ASSET.MARKING, cklFinal.ASSET.HOST_NAME, cklFinal.ASSET.HOST_IP,
-                cklFinal.ASSET.HOST_MAC, cklFinal.ASSET.HOST_FQDN, cklFinal.ASSET.TECH_AREA,
-                cklFinal.ASSET.TARGET_KEY, cklFinal.ASSET.WEB_OR_DATABASE, cklFinal.ASSET.WEB_DB_SITE,
-                cklFinal.ASSET.WEB_DB_INSTANCE, cklFinal.ASSET.TARGET_COMMENT).Trim() + rawChecklist.Replace("\t", "").Replace("&0x", "&amp;0x").Replace(">\n<", "><").Trim();
+            rawChecklist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + GenerateChecklistAssetSection(cklFinal.ASSET).Trim()
+                + rawChecklist.Replace("\t", "").Replace("&0x", "&amp;0x").Replace(">\n<", "><").Trim();
 
             return rawChecklist.Trim();
         }
