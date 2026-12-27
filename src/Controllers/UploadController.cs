@@ -136,6 +136,36 @@ namespace openrmf_read_api.Controllers
                       checklistRecords = ChecklistLoader.LoadMultipleChecklistTypes(checklistFile.rawChecklist);
                     }
                   }
+                  else if (file.FileName.ToLower().EndsWith(".cklb")) {
+                    // if a CKL file
+                    _logger.LogInformation("UploadNewChecklist() parsing the Checklist CKLB file for {0}.", file.FileName.ToLower());
+                    BaselineScanResult checklistFile = new BaselineScanResult() { checklistType = ChecklistType.JSON };
+                    using (var reader = new StreamReader(file.OpenReadStream()))
+                            {
+                                checklistFile.rawChecklist = reader.ReadToEnd();
+                            }
+                            if (!string.IsNullOrEmpty(checklistFile.rawChecklist)) {
+                                V3Checklist uploadedV3Checklist = new V3Checklist();
+                                try
+                                {
+                                    // any Evaluate-STIG cklb or ones we have saved out as cklb by default
+                                    uploadedV3Checklist = JsonConvert.DeserializeObject<V3Checklist>(checklistFile.rawChecklist);
+                                }
+                                catch (Exception ex)
+                                    {
+                                    if (_logger.IsEnabled(LogLevel.Information))
+                                        _logger.LogInformation("UploadChecklist({0}) converting the SCC formatted Checklist CKLB file {1} to generic JSON format. {2}", systemGroupId, file.FileName.ToLower(), ex.Message);
+                                    // does not have the group_tree list, has a single record. So parse with that. Right now, that is the DISA SCC CKLB generated.
+                                    SCCV3Checklist uploadedSCCJSONChecklist = JsonConvert.DeserializeObject<SCCV3Checklist>(checklistFile.rawChecklist);
+                                    // now convert to our JSON Checklist and move on
+                                    uploadedV3Checklist = RecordGenerator.ConvertSCCJSONChecklistToJSONChecklist(uploadedSCCJSONChecklist);
+                                }                                
+                                if (_logger.IsEnabled(LogLevel.Information))
+                                    _logger.LogInformation("Adding Checklist {0} to the list to create a checklist in the system packages {1}", file.FileName, sg.title);
+                                checklistRecords = ChecklistLoader.LoadMultipleV3Checklists(uploadedV3Checklist);
+                                uploadedV3Checklist = null;
+                            }
+                  }
                   else {
                     // log this is a bad file
                     return BadRequest();
@@ -143,9 +173,7 @@ namespace openrmf_read_api.Controllers
 
                   // cycle through all the data in the upload whether SCAP, CKL, or combined CKL
                   foreach (BaselineScanResult checklistRecord in checklistRecords) {
-                      if (!string.IsNullOrEmpty(checklistRecord.rawChecklist))
-                          rawChecklist = checklistRecord.rawChecklist;
-                      else {
+                      if (string.IsNullOrEmpty(checklistRecord.rawChecklist)) {
                         uploadResult.failed++;
                         uploadResult.failedUploads.Add(file.FileName);
                         continue; // it won't work
@@ -153,11 +181,33 @@ namespace openrmf_read_api.Controllers
 
                       // clean up any odd data that can mess us up moving around, via JS, and such
                       _logger.LogInformation("UploadNewChecklist() sanitizing the checklist for {0}.", file.FileName.ToLower());
-                      rawChecklist = SanitizeData(rawChecklist);
+                      rawChecklist = RecordGenerator.SanitizeData(checklistRecord.rawChecklist);
 
                       // create the new record for saving into the DB
-                      Artifact newArtifact = MakeArtifactRecord(rawChecklist);
+                      Artifact newArtifact = null;
                       Artifact oldArtifact = null; 
+
+                      // create the Artifact record for saving into the DB if not JSON, otherwise use the XML as is
+                      if (checklistRecord.checklistType != ChecklistType.JSON) {
+                          rawChecklist = RecordGenerator.CleanData(rawChecklist);
+                          if (_logger.IsEnabled(LogLevel.Information))
+                              _logger.LogInformation("UploadChecklist({0}) making a checklist record for the XML checklist {1}.", systemGroupId, file.FileName.ToLower());
+                          // parse XML into a record format
+                          newArtifact = RecordGenerator.MakeArtifactRecord(rawChecklist);
+                      }
+                      else if (checklistRecord.checklistType == ChecklistType.JSON) {
+                          if (_logger.IsEnabled(LogLevel.Information))
+                              _logger.LogInformation("UploadChecklist({0}) making a checklist record for the JSON checklist {1}.", systemGroupId, file.FileName.ToLower());
+                          // parse JSON into a record format
+                          newArtifact = RecordGenerator.MakeArtifactRecordFromJSON(rawChecklist);
+                      }
+                      else {
+                          if (_logger.IsEnabled(LogLevel.Error))
+                              _logger.LogError("UploadChecklist({0}) invalid format a checklist record for the checklist {1}.", systemGroupId, file.FileName.ToLower());
+                          // get next
+                          continue;
+                      }
+
                       // add the system record ID to the Artifact to know how to query it
                       _logger.LogInformation("UploadNewChecklist() setting the title of the checklist {0}.", file.FileName.ToLower());
                       if (recordSystem != null) {
@@ -360,10 +410,10 @@ namespace openrmf_read_api.Controllers
                   _logger.LogWarning("CreateNewChecklist() passed an invalid templateId {0}.", templateId);
                   return NotFound();
               }
-              rawChecklist = SanitizeData(rawChecklist);
+              rawChecklist = RecordGenerator.SanitizeData(rawChecklist);
 
               // create the new record for saving into the DB
-              Artifact newArtifact = MakeArtifactRecord(rawChecklist);
+              Artifact newArtifact = RecordGenerator.MakeArtifactRecord(rawChecklist);
               // add the system record ID to the Artifact to know how to query it
               _logger.LogInformation("CreateNewChecklist() setting the title of the checklist {0}.", newArtifact.title);
               newArtifact.systemGroupId = sg.InternalId.ToString();
@@ -410,75 +460,6 @@ namespace openrmf_read_api.Controllers
               _logger.LogError(ex, "Error creating checklist from template");
               return BadRequest();
           }
-      }
-
-      // this parses the text and system, generates the pieces, and returns the artifact to save
-      private Artifact MakeArtifactRecord(string rawChecklist) {
-        Artifact newArtifact = new Artifact();
-        newArtifact.created = DateTime.Now;
-        newArtifact.updatedOn = DateTime.Now;
-        newArtifact.rawChecklist = rawChecklist;
-        newArtifact.hostName = "Unknown"; // default
-
-        // parse the checklist and get the data needed
-        rawChecklist = rawChecklist.Replace("\t","");
-        XmlDocument xmlDoc = new XmlDocument();
-        xmlDoc.LoadXml(rawChecklist);
-        newArtifact.CHECKLIST = ChecklistLoader.LoadChecklist(rawChecklist);
-
-        XmlNodeList assetList = xmlDoc.GetElementsByTagName("ASSET");
-        // get the host name from here
-        foreach (XmlElement child in assetList.Item(0).ChildNodes)
-        {
-          switch (child.Name) {
-            case "HOST_NAME":
-              if (!string.IsNullOrEmpty(child.InnerText)) 
-                newArtifact.hostName = child.InnerText;
-              break;
-          }
-        }
-        // get the title and release which is a list of children of child nodes buried deeper :face-palm-emoji:
-        XmlNodeList stiginfoList = xmlDoc.GetElementsByTagName("STIG_INFO");
-        foreach (XmlElement child in stiginfoList.Item(0).ChildNodes) {
-          if (child.FirstChild.InnerText == "releaseinfo")
-            newArtifact.stigRelease = child.LastChild.InnerText;
-          else if (child.FirstChild.InnerText == "title")
-            newArtifact.stigType = child.LastChild.InnerText;
-          else if (child.FirstChild.InnerText == "version")
-              newArtifact.version = child.LastChild.InnerText;
-        }
-
-        // shorten the names a bit
-        if (newArtifact != null && !string.IsNullOrEmpty(newArtifact.stigType)){
-          newArtifact.stigType = newArtifact.stigType.Replace("MS Windows","Windows")
-                .Replace("SCAP Benchmark","").Replace(" SCAP","").Replace("Cisco IOS-XE","Cisco IOS XE").Replace("Cisco NX-OS", "Cisco NX OS")
-                .Replace("Cisco IOS-XR","Cisco IOS XR").Replace("Microsoft Windows","Windows").Replace("Microsoft Windows Defender", "Microsoft Defender")
-                .Replace("Windows Defender", "Microsoft Defender").Replace("Windows Server 2012 MS", "Windows Server 2012/2012 R2 Member Server")
-                .Replace("Windows Firewall with Advanced Security", "Windows Defender Firewall with Advanced Security")
-                .Replace("Microsoft Windows Defender Firewall with Advanced Security", "Windows Defender Firewall with Advanced Security")
-                .Replace("Microsoft Defender Firewall with Advanced Security", "Windows Defender Firewall with Advanced Security")
-                .Replace("Security Technical Implementation Guide", "STIG").Replace("Windows 7", "WIN 7").Replace("Windows 8", "WIN 8")
-                .Replace("Windows 10", "WIN 10").Replace("Windows 11", "WIN 11").Replace("Windows Server", "WIN SVR").Replace("Windows 2008", "WIN 2008")
-                .Replace("Application Security and Development", "ASD").Replace("Windows 2012", "WIN 2012")
-                .Replace("Microsoft Internet Explorer", "MSIE").Replace("Red Hat Enterprise Linux", "REL").Replace("MS SQL Server", "MSSQL")
-                .Replace("Server", "SVR").Replace("Workstation", "WRK").Trim();
-        }
-        if (newArtifact != null && !string.IsNullOrEmpty(newArtifact.stigRelease)) {
-          newArtifact.stigRelease = newArtifact.stigRelease.Replace("Release: ", "R"); // i.e. R11, R2 for the release number
-          newArtifact.stigRelease = newArtifact.stigRelease.Replace("Benchmark Date:","dated");
-        }
-
-        if (!string.IsNullOrWhiteSpace(newArtifact.CHECKLIST.ASSET.WEB_OR_DATABASE) && newArtifact.CHECKLIST.ASSET.WEB_OR_DATABASE == "true") {
-            newArtifact.isWebDatabase = true;                      
-            if (!string.IsNullOrWhiteSpace(newArtifact.CHECKLIST.ASSET.WEB_DB_SITE))
-                newArtifact.webDatabaseSite = newArtifact.CHECKLIST.ASSET.WEB_DB_SITE.Trim();
-            if (!string.IsNullOrWhiteSpace(newArtifact.CHECKLIST.ASSET.WEB_DB_INSTANCE))
-                newArtifact.webDatabaseInstance = newArtifact.CHECKLIST.ASSET.WEB_DB_INSTANCE.Trim();
-        }
-        return newArtifact;
-      }
-      private string SanitizeData (string rawdata) {
-        return rawdata.Replace("\t","");
       }
 
       private Audit GenerateAuditMessage(System.Security.Claims.Claim claim, string action) {

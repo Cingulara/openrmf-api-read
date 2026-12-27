@@ -22,6 +22,8 @@ namespace openrmf_read_api.Models
         [Description("Unknown")]
         Unknown = 0,
         [Description("XML")]
-        XML = 10
+        XML = 10,
+        [Description("JSON")]
+        JSON = 20
     }
 }

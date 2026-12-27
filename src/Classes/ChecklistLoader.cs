@@ -5,11 +5,13 @@ using System.Collections.Generic;
 using openrmf_read_api.Models;
 using System.Xml;
 using System.Linq;
+using Newtonsoft.Json;
 
 namespace openrmf_read_api.Classes
 {
     public static class ChecklistLoader
-    {        
+    {
+        #region XML Checklist v2
         public static CHECKLIST LoadChecklist(string rawChecklist) {
             CHECKLIST myChecklist = new CHECKLIST();
             rawChecklist = rawChecklist.Replace("\t","");
@@ -443,5 +445,54 @@ namespace openrmf_read_api.Classes
             return RecordGenerator.CleanData(strChecklist.Trim());
         }
 
+        #endregion
+
+        #region JSON Checklist v3
+        public static List<BaselineScanResult> LoadMultipleV3Checklists (V3Checklist uploadedChecklist) {
+            List<BaselineScanResult> checklistRecordsResult = new List<BaselineScanResult>();
+            V3Checklist singleChecklist; // put temporary single checklist into from possible, if combined uploaded checklist
+            BaselineScanResult checklistResult; // individual result to add to the list returned, if combined uploaded checklist
+            if (uploadedChecklist != null && uploadedChecklist.stigs != null && uploadedChecklist.stigs.Count > 0) {
+                // for each stigs[x] listing, make a new chcklist result entry
+                // for int i = 0 to < count of stigs[x] i++
+                for (int i = 0; i < uploadedChecklist.stigs.Count; i++) {
+                    singleChecklist = new V3Checklist();
+                    // copy all data but the stig[x]
+                    singleChecklist.active = uploadedChecklist.active;
+                    singleChecklist.has_path = uploadedChecklist.has_path;
+                    singleChecklist.id = uploadedChecklist.id;
+                    singleChecklist.mode = uploadedChecklist.mode;
+                    singleChecklist.target_data = uploadedChecklist.target_data;
+                    // just make it empty
+                    singleChecklist.stigs = new List<Stig>(); 
+                    // copy the stig[i] data by adding the correct by record number 1, 2, 3, 4, etc.
+                    singleChecklist.stigs.Add(uploadedChecklist.stigs.Skip(i).First());
+
+                    singleChecklist.title = singleChecklist.stigs.First().stig_name.Trim();
+                    if (string.IsNullOrEmpty(singleChecklist.title))
+                        continue; // skip it and go to the next one
+                    singleChecklist.title = singleChecklist.title.Replace("SCAP Benchmark","").Replace(" SCAP","")
+                            .Replace("Security Technical Implementation Guide", "STIG");
+                    if (singleChecklist.title.EndsWith(" (STIG)"))
+                        singleChecklist.title = singleChecklist.title.Replace(" (STIG)", "");
+                    if (singleChecklist.title.IndexOf("- NIWC") > 0) {
+                        // remove the NIWC Enhanced type of ending
+                        singleChecklist.title = singleChecklist.title.Substring(0, singleChecklist.title.IndexOf("- NIWC")).Trim();
+                    }
+                    if (singleChecklist.title.IndexOf(" ::") > 0) {
+                        // remove the NIWC Enhanced type of ending
+                        singleChecklist.title = singleChecklist.title.Substring(0, singleChecklist.title.IndexOf(" ::")).Trim();
+                    }
+                    // default for this type
+                    checklistResult = new BaselineScanResult(){checklistType = ChecklistType.JSON}; 
+                    // put into a string into the object
+                    checklistResult.rawChecklist = JsonConvert.SerializeObject(singleChecklist); 
+                    // add to the listing
+                    checklistRecordsResult.Add(checklistResult);
+                }
+            }            
+            return checklistRecordsResult;
+        }
+        #endregion
     }
 }
