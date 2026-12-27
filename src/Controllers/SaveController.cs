@@ -115,6 +115,7 @@ namespace openrmf_read_api.Controllers
         /// <param name="techarea">The technology area of the checklist machine</param>
         /// <param name="assettype">The asset type of the checklist machine</param>
         /// <param name="marking">The MARKING field of the checklist</param>
+        /// <param name="targetcomment">The target comment of the checklist</param>
         /// <param name="machinerole">The role of the checklist machine</param>
         /// <param name="tagList">List of tags to add to a checklist, pipe delimited</param>
         /// <param name="webordatabase">Is the checklist for a website or database</param>
@@ -130,7 +131,7 @@ namespace openrmf_read_api.Controllers
         [Authorize(Roles = "Administrator,Editor")]
         public async Task<IActionResult> UpdateChecklist(string artifactId, string systemGroupId, string hostname, string domainname,
             string techarea, string assettype, string machinerole, string tagList, string hostip, string hostmac, string webordatabase, 
-            string webdatabasesite, string webdatabaseinstance, string marking)
+            string webdatabasesite, string webdatabaseinstance, string marking, string targetcomment)
         {
             try
             {
@@ -169,22 +170,27 @@ namespace openrmf_read_api.Controllers
                     chk.ASSET.HOST_NAME = "";
                 // domain name
                 if (!string.IsNullOrEmpty(domainname))
-                    chk.ASSET.HOST_FQDN = domainname;
+                    chk.ASSET.HOST_FQDN = RecordGenerator.DecodeHTML(domainname);
                 else
                     chk.ASSET.HOST_FQDN = "";
+                // target comments
+                if (!string.IsNullOrEmpty(targetcomment))
+                    chk.ASSET.TARGET_COMMENT = RecordGenerator.DecodeHTML(targetcomment);
+                else
+                    chk.ASSET.TARGET_COMMENT = "";
                 // tech area
                 if (!string.IsNullOrEmpty(techarea))
-                    chk.ASSET.TECH_AREA = techarea;
+                    chk.ASSET.TECH_AREA = RecordGenerator.DecodeHTML(techarea);
                 else
                     chk.ASSET.TECH_AREA = "";
                 // asset type
                 if (!string.IsNullOrEmpty(assettype))
-                    chk.ASSET.ASSET_TYPE = assettype;
+                    chk.ASSET.ASSET_TYPE = RecordGenerator.DecodeHTML(assettype);
                 else
                     chk.ASSET.ASSET_TYPE = "";
                 // role
                 if (!string.IsNullOrEmpty(machinerole))
-                    chk.ASSET.ROLE = machinerole;
+                    chk.ASSET.ROLE = RecordGenerator.DecodeHTML(machinerole);
                 else
                     chk.ASSET.ROLE = "None";
 
@@ -201,22 +207,22 @@ namespace openrmf_read_api.Controllers
 
                 // marking
                 if (!string.IsNullOrEmpty(marking))
-                    chk.ASSET.MARKING = marking;
+                    chk.ASSET.MARKING = RecordGenerator.DecodeHTML(marking);
                 else 
                     chk.ASSET.MARKING = "";
 
                 // host IP and MAC
                 if (!string.IsNullOrEmpty(hostip))
-                    chk.ASSET.HOST_IP = hostip;
+                    chk.ASSET.HOST_IP = RecordGenerator.DecodeHTML(hostip);
                 else 
                     chk.ASSET.HOST_IP = "";
                 if (!string.IsNullOrEmpty(hostmac))
-                    chk.ASSET.HOST_MAC = hostmac;
+                    chk.ASSET.HOST_MAC = RecordGenerator.DecodeHTML(hostmac);
                 else 
                     chk.ASSET.HOST_MAC = "";
                 // v1.12 web or database fields displaying the title
                 if (!string.IsNullOrEmpty(webordatabase) && webordatabase == "true") {
-                    chk.ASSET.WEB_OR_DATABASE = webordatabase;
+                    chk.ASSET.WEB_OR_DATABASE = RecordGenerator.DecodeHTML(webordatabase);
                     if (webordatabase == "true") {
                         checklist.isWebDatabase = true;
                     } else {
@@ -228,7 +234,7 @@ namespace openrmf_read_api.Controllers
                     checklist.isWebDatabase = false;
                 }
                 if (!string.IsNullOrEmpty(webdatabasesite)) {
-                    chk.ASSET.WEB_DB_SITE = webdatabasesite;
+                    chk.ASSET.WEB_DB_SITE = RecordGenerator.DecodeHTML(webdatabasesite);
                     checklist.webDatabaseSite = webdatabasesite;
                 }
                 else {
@@ -236,7 +242,7 @@ namespace openrmf_read_api.Controllers
                     checklist.webDatabaseSite = "";
                 }
                 if (!string.IsNullOrEmpty(webdatabaseinstance)) {
-                    chk.ASSET.WEB_DB_INSTANCE= webdatabaseinstance;
+                    chk.ASSET.WEB_DB_INSTANCE= RecordGenerator.DecodeHTML(webdatabaseinstance);
                     checklist.webDatabaseInstance = webdatabaseinstance;
                 }
                 else {
@@ -412,11 +418,11 @@ namespace openrmf_read_api.Controllers
                     if (string.IsNullOrEmpty(severityoverride)) severityoverride = "";
                     if (string.IsNullOrEmpty(justification)) justification = "";
                     Dictionary<string, string> jsonVulnerabilityInfo = new Dictionary<string, string>();
-                    jsonVulnerabilityInfo.Add("finding_details", details);
-                    jsonVulnerabilityInfo.Add("status", status);
-                    jsonVulnerabilityInfo.Add("comments", comments);
-                    jsonVulnerabilityInfo.Add("severity_override", severityoverride);
-                    jsonVulnerabilityInfo.Add("severity_justification", justification);
+                    jsonVulnerabilityInfo.Add("finding_details", RecordGenerator.DecodeHTML(details));
+                    jsonVulnerabilityInfo.Add("status", RecordGenerator.DecodeHTML(status));
+                    jsonVulnerabilityInfo.Add("comments", RecordGenerator.DecodeHTML(comments));
+                    jsonVulnerabilityInfo.Add("severity_override", RecordGenerator.DecodeHTML(severityoverride));
+                    jsonVulnerabilityInfo.Add("severity_justification", RecordGenerator.DecodeHTML(justification));
                     jsonVulnerabilityInfo.Add("artifactId", checklistId.InternalId.ToString());
                     jsonVulnerabilityInfo.Add("systemGroupId", checklistId.systemGroupId);
                     jsonVulnerabilityInfo.Add("stigType", checklistId.stigType);
@@ -516,6 +522,7 @@ namespace openrmf_read_api.Controllers
                         upgradeArtifact.CHECKLIST.ASSET.HOST_MAC = art.CHECKLIST.ASSET.HOST_MAC;
                         upgradeArtifact.CHECKLIST.ASSET.HOST_FQDN = art.CHECKLIST.ASSET.HOST_FQDN;
                         upgradeArtifact.CHECKLIST.ASSET.TECH_AREA = art.CHECKLIST.ASSET.TECH_AREA;
+                        upgradeArtifact.CHECKLIST.ASSET.TARGET_COMMENT = art.CHECKLIST.ASSET.TARGET_COMMENT;
                         upgradeArtifact.CHECKLIST.ASSET.MARKING = art.CHECKLIST.ASSET.MARKING;
                         upgradeArtifact.CHECKLIST.ASSET.TARGET_KEY = art.CHECKLIST.ASSET.TARGET_KEY;
                         upgradeArtifact.CHECKLIST.ASSET.WEB_OR_DATABASE = art.CHECKLIST.ASSET.WEB_OR_DATABASE;

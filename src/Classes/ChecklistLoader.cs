@@ -62,6 +62,9 @@ namespace openrmf_read_api.Classes
                     case "HOST_FQDN":
                         asset.HOST_FQDN = child.InnerText;
                         break;
+                    case "TARGET_COMMENT":
+                        asset.TARGET_COMMENT = child.InnerText;
+                        break;
                     case "TECH_AREA":
                         asset.TECH_AREA = child.InnerText;
                         break;
@@ -215,12 +218,12 @@ namespace openrmf_read_api.Classes
             finalChecklistFormat = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
             rawChecklist = finalChecklistFormat.Substring(finalChecklistFormat.IndexOf("<STIGS>")); 
             // save the rest but redo the top part up to the STIGS area so the XML looks pretty
-            rawChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT></TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
-                myChecklist.ASSET.ROLE,myChecklist.ASSET.ASSET_TYPE,myChecklist.ASSET.MARKING,
-                myChecklist.ASSET.HOST_NAME,myChecklist.ASSET.HOST_IP,
-                myChecklist.ASSET.HOST_MAC,myChecklist.ASSET.HOST_FQDN,myChecklist.ASSET.TECH_AREA,
-                myChecklist.ASSET.TARGET_KEY,myChecklist.ASSET.WEB_OR_DATABASE,myChecklist.ASSET.WEB_DB_SITE,
-                myChecklist.ASSET.WEB_DB_INSTANCE).Trim() + rawChecklist.Trim();
+            rawChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT>{12}</TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
+                myChecklist.ASSET.ROLE, myChecklist.ASSET.ASSET_TYPE, myChecklist.ASSET.MARKING,
+                myChecklist.ASSET.HOST_NAME, myChecklist.ASSET.HOST_IP,
+                myChecklist.ASSET.HOST_MAC, myChecklist.ASSET.HOST_FQDN, myChecklist.ASSET.TECH_AREA,
+                myChecklist.ASSET.TARGET_KEY, myChecklist.ASSET.WEB_OR_DATABASE, myChecklist.ASSET.WEB_DB_SITE,
+                myChecklist.ASSET.WEB_DB_INSTANCE, myChecklist.ASSET.TARGET_COMMENT).Trim() + rawChecklist.Trim();
 
             return RecordGenerator.CleanData(rawChecklist.Trim());
         }
@@ -436,11 +439,12 @@ namespace openrmf_read_api.Classes
             // save the new serialized checklist record to the database
             rawTempData = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
             string strChecklist = rawTempData.Substring(rawTempData.IndexOf("<STIGS>")); // save the rest but redo the top part
-            strChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT></TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
-                checklistXMLData.ASSET.ROLE,checklistXMLData.ASSET.ASSET_TYPE,checklistXMLData.ASSET.MARKING,checklistXMLData.ASSET.HOST_NAME,checklistXMLData.ASSET.HOST_IP,
-                checklistXMLData.ASSET.HOST_MAC,checklistXMLData.ASSET.HOST_FQDN,checklistXMLData.ASSET.TECH_AREA,
-                checklistXMLData.ASSET.TARGET_KEY,checklistXMLData.ASSET.WEB_OR_DATABASE,checklistXMLData.ASSET.WEB_DB_SITE,
-                checklistXMLData.ASSET.WEB_DB_INSTANCE).Trim() + strChecklist.Trim();
+            strChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT>{12}</TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
+                checklistXMLData.ASSET.ROLE, checklistXMLData.ASSET.ASSET_TYPE, checklistXMLData.ASSET.MARKING,
+                checklistXMLData.ASSET.HOST_NAME, checklistXMLData.ASSET.HOST_IP,
+                checklistXMLData.ASSET.HOST_MAC, checklistXMLData.ASSET.HOST_FQDN,checklistXMLData.ASSET.TECH_AREA,
+                checklistXMLData.ASSET.TARGET_KEY, checklistXMLData.ASSET.WEB_OR_DATABASE, checklistXMLData.ASSET.WEB_DB_SITE,
+                checklistXMLData.ASSET.WEB_DB_INSTANCE, checklistXMLData.ASSET.TARGET_COMMENT).Trim() + strChecklist.Trim();
 
             return RecordGenerator.CleanData(strChecklist.Trim());
         }
