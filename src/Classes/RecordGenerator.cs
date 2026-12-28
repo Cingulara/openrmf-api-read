@@ -553,6 +553,408 @@ namespace openrmf_read_api.Classes
             return convertedChecklist;
         }
 
+        public static V3Checklist ChecklistXMLtoJSON(string rawXMLChecklist)
+        {
+            V3Checklist convertedChecklist = new V3Checklist();
+            Stig cklStig = new Stig();
+            Rule cklRule;
+            if (!string.IsNullOrWhiteSpace(rawXMLChecklist))
+            {
+                CHECKLIST currentChecklist = ChecklistLoader.LoadChecklist(rawXMLChecklist);
+                if (currentChecklist != null && currentChecklist.ASSET != null && currentChecklist.STIGS != null &&
+                    currentChecklist.STIGS.iSTIG != null && currentChecklist.STIGS.iSTIG.STIG_INFO != null &&
+                    currentChecklist.STIGS.iSTIG.VULN != null && currentChecklist.STIGS.iSTIG.VULN.Count > 0)
+                {
+                    #region Target Data from ASSET
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.ROLE))
+                        convertedChecklist.target_data.role = currentChecklist.ASSET.ROLE;
+                    else
+                        convertedChecklist.target_data.role = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.ASSET_TYPE))
+                        convertedChecklist.target_data.target_type = currentChecklist.ASSET.ASSET_TYPE;
+                    else
+                        convertedChecklist.target_data.target_type = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.MARKING))
+                        convertedChecklist.target_data.classification = currentChecklist.ASSET.MARKING;
+                    else
+                        convertedChecklist.target_data.classification = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.HOST_NAME))
+                        convertedChecklist.target_data.host_name = currentChecklist.ASSET.HOST_NAME;
+                    else
+                        convertedChecklist.target_data.host_name = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.HOST_IP))
+                        convertedChecklist.target_data.ip_address = currentChecklist.ASSET.HOST_IP;
+                    else
+                        convertedChecklist.target_data.ip_address = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.HOST_MAC))
+                        convertedChecklist.target_data.mac_address = currentChecklist.ASSET.HOST_MAC;
+                    else
+                        convertedChecklist.target_data.mac_address = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.HOST_FQDN))
+                        convertedChecklist.target_data.fqdn = currentChecklist.ASSET.HOST_FQDN;
+                    else
+                        convertedChecklist.target_data.fqdn = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.TARGET_COMMENT))
+                        convertedChecklist.target_data.comments = currentChecklist.ASSET.TARGET_COMMENT;
+                    else
+                        convertedChecklist.target_data.comments = "";
+                    if (!string.IsNullOrEmpty(currentChecklist.ASSET.TECH_AREA))
+                        convertedChecklist.target_data.technology_area = currentChecklist.ASSET.TECH_AREA;
+                    else
+                        convertedChecklist.target_data.technology_area = "";
+                    //convertedChecklist.ASSET.TARGET_KEY = ""; // not used
+                    if (string.IsNullOrEmpty(currentChecklist.ASSET.WEB_OR_DATABASE) || currentChecklist.ASSET.WEB_OR_DATABASE.ToLower() == "false")
+                    {
+                        convertedChecklist.target_data.is_web_database = false;
+                    }
+                    else
+                        convertedChecklist.target_data.is_web_database = true;
+                    if (string.IsNullOrEmpty(currentChecklist.ASSET.WEB_DB_SITE))
+                    {
+                        convertedChecklist.target_data.web_db_site = currentChecklist.ASSET.WEB_DB_SITE;
+                    }
+                    else
+                        convertedChecklist.target_data.web_db_site = "";
+                    if (string.IsNullOrEmpty(currentChecklist.ASSET.WEB_DB_INSTANCE))
+                    {
+                        convertedChecklist.target_data.web_db_instance = currentChecklist.ASSET.WEB_DB_INSTANCE;
+                    }
+                    else
+                        convertedChecklist.target_data.web_db_instance = "";
+                    #endregion
+                    #region STIGS Entry from STIG_INFO
+                    // add version
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "version").FirstOrDefault() != null)
+                    {
+                        cklStig.version = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "version")
+                            .First().SID_DATA;
+                    }
+                    else
+                        cklStig.version = "1";
+                    // add classification
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "classification").FirstOrDefault() != null)
+                    {
+                        convertedChecklist.target_data.classification = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "classification")
+                            .First().SID_DATA;
+                    }
+                    else
+                        convertedChecklist.target_data.classification = "";
+                    // add stigid
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "stigid").FirstOrDefault() != null)
+                    {
+                        cklStig.stig_id = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "stigid")
+                            .First().SID_DATA;
+                        cklStig.display_name = cklStig.stig_id.Replace("_", " ");
+                    }
+                    else
+                    {
+                        cklStig.stig_id = "";
+                        cklStig.display_name = "";
+                    }
+                    // add releaseinfo
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "releaseinfo").FirstOrDefault() != null)
+                    {
+                        cklStig.release_info = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "releaseinfo")
+                            .First().SID_DATA;
+                    }
+                    else
+                        cklStig.release_info = "";
+                    // add title
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "title").FirstOrDefault() != null)
+                    {
+                        cklStig.stig_name = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "title")
+                            .First().SID_DATA;
+                    }
+                    else
+                        cklStig.stig_name = "";
+                    // add uuid
+                    if (currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "uuid").FirstOrDefault() != null)
+                    {
+                        cklStig.uuid = currentChecklist.STIGS.iSTIG.STIG_INFO.SI_DATA.Where(x => x.SID_NAME == "uuid")
+                            .First().SID_DATA;
+                    }
+                    else
+                        cklStig.uuid = "";
+                    // number of VULN records
+                    cklStig.size = currentChecklist.STIGS.iSTIG.VULN.Count;
+                    convertedChecklist.stigs.Add(cklStig);
+                    #endregion
+                    #region CKLB metadata
+                    // get the title and ID of the checklist CKLB set
+                    if (!string.IsNullOrEmpty(convertedChecklist.target_data.host_name))
+                        convertedChecklist.title = convertedChecklist.target_data.host_name.Trim();
+                    if (!string.IsNullOrEmpty(cklStig.display_name))
+                        convertedChecklist.title = convertedChecklist.title + " " + cklStig.display_name.Trim();
+                    if (!string.IsNullOrEmpty(convertedChecklist.title))
+                        convertedChecklist.title = convertedChecklist.title.Trim();
+                    // hardcoded for now until we determine otherwise
+                    convertedChecklist.mode = 1;
+                    convertedChecklist.active = false;
+                    convertedChecklist.has_path = true;
+                    convertedChecklist.id = Guid.NewGuid().ToString();
+                    #endregion
+                    #region Rules from VULN listings
+                    foreach (VULN vulnRecord in currentChecklist.STIGS.iSTIG.VULN)
+                    {
+                        cklRule = new Rule();
+                        cklRule.stig_uuid = cklStig.uuid;
+                        if (!string.IsNullOrEmpty(vulnRecord.COMMENTS))
+                            cklRule.comments = vulnRecord.COMMENTS;
+                        else
+                            cklRule.comments = "";
+                        if (!string.IsNullOrEmpty(vulnRecord.FINDING_DETAILS))
+                            cklRule.finding_details = vulnRecord.FINDING_DETAILS;
+                        else
+                            cklRule.finding_details = "";
+
+                        cklRule.status = ConvertXMLChecklistStatusToJSONStatus(vulnRecord.STATUS);
+                        // check severity override
+                        if (!string.IsNullOrEmpty(vulnRecord.SEVERITY_OVERRIDE))
+                        {
+                            if (cklRule.overrides == null) cklRule.overrides = new Overrides();
+                            cklRule.overrides.severity = new Severity();
+                            cklRule.overrides.severity.severity = vulnRecord.SEVERITY_OVERRIDE;
+                            // these should travel together or not at all, but if there is a justification, add it to the reason field of the severity override
+                            if (!string.IsNullOrEmpty(vulnRecord.SEVERITY_JUSTIFICATION))
+                            {
+                                cklRule.overrides.severity.reason = vulnRecord.SEVERITY_JUSTIFICATION;
+                            }
+                        }
+                        // other data buried in the STIG_DATA areas
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Vuln_Num").FirstOrDefault() != null)
+                        {
+                            cklRule.group_id = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Vuln_Num").First().ATTRIBUTE_DATA;
+                            cklRule.group_id_src = cklRule.group_id; // exact copy
+                        }
+                        else
+                            continue; // not a valid record for VULN Number
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Severity").FirstOrDefault() != null)
+                        {
+                            cklRule.severity = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Severity").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                            continue; // not a valid record for VULN Number
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Group_Title").FirstOrDefault() != null)
+                        {
+                            cklRule.group_tree = new List<GroupTree>();
+                            cklRule.group_tree.Add(new GroupTree() { id = cklRule.group_id, title = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Group_Title").First().ATTRIBUTE_DATA, description = "<GroupDescription></GroupDescription>" });
+                        }
+                        else
+                            cklRule.group_tree = new List<GroupTree>();
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_ID").FirstOrDefault() != null)
+                        {
+                            cklRule.rule_id_src = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_ID").First().ATTRIBUTE_DATA;
+                            cklRule.rule_id = cklRule.rule_id_src.Replace("_rule", ""); // trim it
+                        }
+                        else
+                        {
+                            cklRule.rule_id = "";
+                            cklRule.rule_id_src = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_Ver").FirstOrDefault() != null)
+                        {
+                            cklRule.rule_version = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_Ver").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.rule_version = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_Title").FirstOrDefault() != null)
+                        {
+                            cklRule.rule_title = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Rule_Title").First().ATTRIBUTE_DATA;
+                            cklRule.group_title = cklRule.rule_title;
+                        }
+                        else
+                        {
+                            cklRule.rule_title = "";
+                            cklRule.group_title = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Vuln_Discuss").FirstOrDefault() != null)
+                        {
+                            cklRule.discussion = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Vuln_Discuss").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.discussion = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "IA_Controls").FirstOrDefault() != null)
+                        {
+                            cklRule.ia_controls = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "IA_Controls").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.ia_controls = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Check_Content").FirstOrDefault() != null)
+                        {
+                            cklRule.check_content = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Check_Content").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.check_content = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Fix_Text").FirstOrDefault() != null)
+                        {
+                            cklRule.fix_text = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Fix_Text").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.fix_text = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "False_Positives").FirstOrDefault() != null)
+                        {
+                            cklRule.false_positives = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "False_Positives").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.false_positives = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "False_Negatives").FirstOrDefault() != null)
+                        {
+                            cklRule.false_negatives = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "False_Negatives").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.false_negatives = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Documentable").FirstOrDefault() != null)
+                        {
+                            cklRule.documentable = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Documentable").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.documentable = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Mitigations").FirstOrDefault() != null)
+                        {
+                            cklRule.mitigations = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Mitigations").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.mitigations = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Potential_Impact").FirstOrDefault() != null)
+                        {
+                            cklRule.potential_impacts = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Potential_Impact").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.potential_impacts = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Third_Party_Tools").FirstOrDefault() != null)
+                        {
+                            cklRule.third_party_tools = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Third_Party_Tools").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.third_party_tools = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Mitigation_Control").FirstOrDefault() != null)
+                        {
+                            cklRule.mitigation_control = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Mitigation_Control").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.mitigation_control = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Responsibility").FirstOrDefault() != null)
+                        {
+                            cklRule.responsibility = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Responsibility").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.responsibility = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Security_Override_Guidance").FirstOrDefault() != null)
+                        {
+                            cklRule.security_override_guidance = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Security_Override_Guidance").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.security_override_guidance = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Weight").FirstOrDefault() != null)
+                        {
+                            cklRule.weight = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Weight").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.weight = "";
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Check_Content_Ref").FirstOrDefault() != null)
+                        {
+                            cklRule.check_content_ref = new CheckContentRef();
+                            cklRule.check_content_ref.href = "";
+                            cklRule.check_content_ref.name = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Check_Content_Ref").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.check_content_ref = new CheckContentRef();
+                        }
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Class").FirstOrDefault() != null)
+                        {
+                            cklRule.classification = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "Class").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.classification = "";
+                        }
+                        
+                        cklRule.uuid = Guid.NewGuid().ToString();
+                        
+                        if (vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "TargetKey").FirstOrDefault() != null)
+                        {
+                            cklRule.reference_identifier = vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "TargetKey").First().ATTRIBUTE_DATA;
+                        }
+                        else
+                        {
+                            cklRule.reference_identifier = "";
+                        }
+                        cklRule.legacy_ids = new List<string>();
+                        foreach (STIG_DATA sdData in vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "LEGACY_ID").ToList())
+                        {
+                            // add the string on each one
+                            cklRule.legacy_ids.Add(sdData.ATTRIBUTE_DATA);
+                        }
+                        cklRule.ccis = new List<string>();
+                        foreach (STIG_DATA sdData in vulnRecord.STIG_DATA.Where(x => x.VULN_ATTRIBUTE == "CCI_REF").ToList())
+                        {
+                            // add the string on each one
+                            cklRule.ccis.Add(sdData.ATTRIBUTE_DATA);
+                        }
+                        cklStig.rules.Add(cklRule); // add the rule in there
+                    } // end of each rule / VULN record
+                    #endregion
+                }
+                cklStig = null;
+                cklRule = null;
+                if (convertedChecklist != null && convertedChecklist.stigs.Count > 0 && convertedChecklist.stigs.FirstOrDefault() != null && 
+                    convertedChecklist.stigs.First().rules != null && convertedChecklist.stigs.First().rules.Count > 0  && 
+                    !string.IsNullOrEmpty(convertedChecklist.stigs.First().rules.First().reference_identifier))
+                {
+                    convertedChecklist.stigs.First().reference_identifier = convertedChecklist.stigs.First().rules.First().reference_identifier;
+                }
+                return convertedChecklist;
+            }
+
+            // return the JSON format
+            return convertedChecklist;
+        }
+
+        private static string ConvertXMLChecklistStatusToJSONStatus(string xmlStatus)
+        {
+            if (string.IsNullOrEmpty(xmlStatus))
+                return "not_reviewed";
+            string trimmed = xmlStatus.Trim();
+            if (trimmed == "NotAFinding")
+                return "not_a_finding";
+            if (trimmed == "Open")
+                return "open";
+            if (trimmed == "Not_Applicable")
+                return "not_applicable";
+            return "not_reviewed";
+        }
+
         // exchange JSON checklist status to XML checklist status string
         private static string ConvertJSONChecklistStatusToXMLStatus(string jsonStatus)
         {

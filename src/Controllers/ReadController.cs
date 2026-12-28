@@ -1956,6 +1956,7 @@ namespace openrmf_read_api.Controllers
         /// GET Called from the OpenRMF UI (or external access) to export a checklist to its native CKL format. 
         /// </summary>
         /// <param name="id">The ID of the checklist to use</param>
+        /// <param name="format">The format to export the checklist in (e.g., CKL or CKLB)</param>
         /// <returns>
         /// HTTP Status showing it was generated or that there is an error. And the checklist in a valid 
         /// CKL file downloaded to the user. This file can be used elsewhere as in the DISA Java STIG viewer.
@@ -1965,7 +1966,7 @@ namespace openrmf_read_api.Controllers
         /// <response code="404">If the ID passed in is not valid</response>
         [HttpGet("download/{id}")]
         [Authorize(Roles = "Administrator,Editor,Assessor,Reader")]
-        public async Task<IActionResult> DownloadChecklist(string id)
+        public async Task<IActionResult> DownloadChecklist(string id, string format = "ckl")
         {
             try {
                 _logger.LogInformation("Calling DownloadChecklist({0})", id);
@@ -1978,36 +1979,18 @@ namespace openrmf_read_api.Controllers
 
                 // cleanup the checklist data so it loads correctly                        
                 _logger.LogInformation("Called DownloadChecklist({0}) cleaning up checklist data", id);
-                art.CHECKLIST = ChecklistLoader.LoadChecklist(art.rawChecklist);
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.ROLE)) art.CHECKLIST.ASSET.ROLE = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.ASSET_TYPE)) art.CHECKLIST.ASSET.ASSET_TYPE = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.HOST_NAME)) art.CHECKLIST.ASSET.HOST_NAME = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.HOST_IP)) art.CHECKLIST.ASSET.HOST_IP = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.HOST_MAC)) art.CHECKLIST.ASSET.HOST_MAC = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.HOST_FQDN)) art.CHECKLIST.ASSET.HOST_FQDN = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.TECH_AREA)) art.CHECKLIST.ASSET.TECH_AREA = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.TARGET_COMMENT)) art.CHECKLIST.ASSET.TARGET_COMMENT = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.MARKING)) art.CHECKLIST.ASSET.MARKING = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.TARGET_KEY)) art.CHECKLIST.ASSET.TARGET_KEY = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.WEB_OR_DATABASE)) art.CHECKLIST.ASSET.WEB_OR_DATABASE = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.WEB_DB_SITE)) art.CHECKLIST.ASSET.WEB_DB_SITE = "";
-                if (string.IsNullOrEmpty(art.CHECKLIST.ASSET.WEB_DB_INSTANCE)) art.CHECKLIST.ASSET.WEB_DB_INSTANCE = "";
-
-                System.Xml.Serialization.XmlSerializer checklistWriter = new System.Xml.Serialization.XmlSerializer(typeof(CHECKLIST)); 
-                using(StringWriter textWriter = new StringWriter())                
+                _logger.LogInformation("Download format specified: {0}", format);
+                string rawChecklist = string.Empty;
+                if (format == "cklb")
                 {
-                    checklistWriter.Serialize(textWriter, art.CHECKLIST);
-                    art.rawChecklist = textWriter.ToString();
+                    _logger.LogInformation("Called DownloadChecklist({0}) successfully", id);
+                    return Ok(RecordGenerator.ChecklistXMLtoJSON(art.rawChecklist));
                 }
-                // strip out all the extra formatting crap and clean up the XML to be as simple as possible
-                System.Xml.Linq.XDocument xDoc = System.Xml.Linq.XDocument.Parse(art.rawChecklist, System.Xml.Linq.LoadOptions.PreserveWhitespace);
-                // save the new serialized checklist record to the database
-                art.rawChecklist = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
-                string rawChecklist = art.rawChecklist.Substring(art.rawChecklist.IndexOf("<STIGS>")); // save the rest but redo the top part
-                rawChecklist = RecordGenerator.GenerateChecklistAssetSection(art.CHECKLIST.ASSET) + rawChecklist;
-
-                _logger.LogInformation("Called DownloadChecklist({0}) successfully", id);
-                return Ok(CleanupData(rawChecklist));
+                else {
+                    art.CHECKLIST = ChecklistLoader.LoadChecklist(art.rawChecklist);
+                    rawChecklist = RecordGenerator.GenerateChecklistStringFromXML(art.CHECKLIST);
+                    return Ok(CleanupData(rawChecklist));
+                }
             }
             catch (Exception ex) {
                 _logger.LogError(ex, "DownloadChecklist({0}) Error Retrieving Artifact for Download", id);
@@ -2127,7 +2110,10 @@ namespace openrmf_read_api.Controllers
                             sheetData.Append(row);
                             row = MakeXLSXInfoRow("Release", art.stigRelease,6);
                             sheetData.Append(row);
-                            row = MakeXLSXInfoRow("Last Updated", art.updatedOn.Value.ToString("MM/dd/yy hh:mm tt"),7);
+                            if (art.updatedOn.HasValue)
+                                row = MakeXLSXInfoRow("Last Updated", art.updatedOn.Value.ToString("MM/dd/yy hh:mm tt"),7);
+                            else
+                                row = MakeXLSXInfoRow("Last Updated", art.created.ToString("MM/dd/yy hh:mm tt"),7);
                             sheetData.Append(row);
                             row = MakeChecklistHeaderRows(rowNumber);
                             sheetData.Append(row);
