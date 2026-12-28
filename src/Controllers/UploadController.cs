@@ -100,7 +100,6 @@ namespace openrmf_read_api.Controllers
             foreach(IFormFile file in checklistFiles) {
               try {
                   rawChecklist = string.Empty;
-                  updatedChecklist = false;
                   checklistRecords = new List<BaselineScanResult>();
 
                   if (file.FileName.ToLower().EndsWith(".xml")) {
@@ -172,6 +171,8 @@ namespace openrmf_read_api.Controllers
                   }
 
                   // cycle through all the data in the upload whether SCAP, CKL, or combined CKL
+                  Artifact newArtifact = null;
+                  Artifact oldArtifact = null; 
                   foreach (BaselineScanResult checklistRecord in checklistRecords) {
                       if (string.IsNullOrEmpty(checklistRecord.rawChecklist)) {
                         uploadResult.failed++;
@@ -184,8 +185,9 @@ namespace openrmf_read_api.Controllers
                       rawChecklist = RecordGenerator.SanitizeData(checklistRecord.rawChecklist);
 
                       // create the new record for saving into the DB
-                      Artifact newArtifact = null;
-                      Artifact oldArtifact = null; 
+                      newArtifact = null;
+                      oldArtifact = null; 
+                      updatedChecklist = false;
 
                       // create the Artifact record for saving into the DB if not JSON, otherwise use the XML as is
                       if (checklistRecord.checklistType != ChecklistType.JSON) {
