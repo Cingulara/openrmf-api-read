@@ -50,6 +50,37 @@ public class UtilityClassTests
     }
 
     [Fact]
+    public void RecordGenerator_GenerateChecklistAssetSection_FormatsAssetFieldsInChecklistOrder()
+    {
+        var asset = new ASSET
+        {
+            ROLE = "Server",
+            ASSET_TYPE = "Computing",
+            MARKING = "U",
+            HOST_NAME = "host-1",
+            HOST_IP = "1.1.1.1",
+            HOST_MAC = "AA",
+            HOST_FQDN = "host-1.local",
+            TARGET_COMMENT = "Comment",
+            TECH_AREA = "Tech",
+            TARGET_KEY = "Key",
+            WEB_OR_DATABASE = "false",
+            WEB_DB_SITE = "Site",
+            WEB_DB_INSTANCE = "Instance"
+        };
+
+        var section = RecordGenerator.GenerateChecklistAssetSection(asset);
+
+        Assert.Equal(
+            "<CHECKLIST><ASSET><ROLE>Server</ROLE><ASSET_TYPE>Computing</ASSET_TYPE><MARKING>U</MARKING>"
+            + "<HOST_NAME>host-1</HOST_NAME><HOST_IP>1.1.1.1</HOST_IP><HOST_MAC>AA</HOST_MAC>"
+            + "<HOST_FQDN>host-1.local</HOST_FQDN><TARGET_COMMENT>Comment</TARGET_COMMENT>"
+            + "<TECH_AREA>Tech</TECH_AREA><TARGET_KEY>Key</TARGET_KEY><WEB_OR_DATABASE>false</WEB_OR_DATABASE>"
+            + "<WEB_DB_SITE>Site</WEB_DB_SITE><WEB_DB_INSTANCE>Instance</WEB_DB_INSTANCE></ASSET>",
+            section);
+    }
+
+    [Fact]
     public void NessusPatchLoader_SanitizeHostname_MasksIpv4AndKeepsHostnames()
     {
         var masked = NessusPatchLoader.SanitizeHostname("10.23.45.67");

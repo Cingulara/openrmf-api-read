@@ -5,11 +5,13 @@ using System.Collections.Generic;
 using openrmf_read_api.Models;
 using System.Xml;
 using System.Linq;
+using Newtonsoft.Json;
 
 namespace openrmf_read_api.Classes
 {
     public static class ChecklistLoader
-    {        
+    {
+        #region XML Checklist v2
         public static CHECKLIST LoadChecklist(string rawChecklist) {
             CHECKLIST myChecklist = new CHECKLIST();
             rawChecklist = rawChecklist.Replace("\t","");
@@ -59,6 +61,9 @@ namespace openrmf_read_api.Classes
                         break;
                     case "HOST_FQDN":
                         asset.HOST_FQDN = child.InnerText;
+                        break;
+                    case "TARGET_COMMENT":
+                        asset.TARGET_COMMENT = child.InnerText;
                         break;
                     case "TECH_AREA":
                         asset.TECH_AREA = child.InnerText;
@@ -213,12 +218,8 @@ namespace openrmf_read_api.Classes
             finalChecklistFormat = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
             rawChecklist = finalChecklistFormat.Substring(finalChecklistFormat.IndexOf("<STIGS>")); 
             // save the rest but redo the top part up to the STIGS area so the XML looks pretty
-            rawChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT></TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
-                myChecklist.ASSET.ROLE,myChecklist.ASSET.ASSET_TYPE,myChecklist.ASSET.MARKING,
-                myChecklist.ASSET.HOST_NAME,myChecklist.ASSET.HOST_IP,
-                myChecklist.ASSET.HOST_MAC,myChecklist.ASSET.HOST_FQDN,myChecklist.ASSET.TECH_AREA,
-                myChecklist.ASSET.TARGET_KEY,myChecklist.ASSET.WEB_OR_DATABASE,myChecklist.ASSET.WEB_DB_SITE,
-                myChecklist.ASSET.WEB_DB_INSTANCE).Trim() + rawChecklist.Trim();
+            rawChecklist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + RecordGenerator.GenerateChecklistAssetSection(myChecklist.ASSET).Trim()
+                + rawChecklist.Trim();
 
             return RecordGenerator.CleanData(rawChecklist.Trim());
         }
@@ -434,14 +435,60 @@ namespace openrmf_read_api.Classes
             // save the new serialized checklist record to the database
             rawTempData = xDoc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
             string strChecklist = rawTempData.Substring(rawTempData.IndexOf("<STIGS>")); // save the rest but redo the top part
-            strChecklist = string.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CHECKLIST><ASSET><ROLE>{0}</ROLE><ASSET_TYPE>{1}</ASSET_TYPE><MARKING>{2}</MARKING><HOST_NAME>{3}</HOST_NAME><HOST_IP>{4}</HOST_IP><HOST_MAC>{5}</HOST_MAC><HOST_FQDN>{6}</HOST_FQDN><TARGET_COMMENT></TARGET_COMMENT><TECH_AREA>{7}</TECH_AREA><TARGET_KEY>{8}</TARGET_KEY><WEB_OR_DATABASE>{9}</WEB_OR_DATABASE><WEB_DB_SITE>{10}</WEB_DB_SITE><WEB_DB_INSTANCE>{11}</WEB_DB_INSTANCE></ASSET>",
-                checklistXMLData.ASSET.ROLE,checklistXMLData.ASSET.ASSET_TYPE,checklistXMLData.ASSET.MARKING,checklistXMLData.ASSET.HOST_NAME,checklistXMLData.ASSET.HOST_IP,
-                checklistXMLData.ASSET.HOST_MAC,checklistXMLData.ASSET.HOST_FQDN,checklistXMLData.ASSET.TECH_AREA,
-                checklistXMLData.ASSET.TARGET_KEY,checklistXMLData.ASSET.WEB_OR_DATABASE,checklistXMLData.ASSET.WEB_DB_SITE,
-                checklistXMLData.ASSET.WEB_DB_INSTANCE).Trim() + strChecklist.Trim();
+            strChecklist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + RecordGenerator.GenerateChecklistAssetSection(checklistXMLData.ASSET).Trim()
+                + strChecklist.Trim();
 
             return RecordGenerator.CleanData(strChecklist.Trim());
         }
 
+        #endregion
+
+        #region JSON Checklist v3
+        public static List<BaselineScanResult> LoadMultipleV3Checklists (V3Checklist uploadedChecklist) {
+            List<BaselineScanResult> checklistRecordsResult = new List<BaselineScanResult>();
+            V3Checklist singleChecklist; // put temporary single checklist into from possible, if combined uploaded checklist
+            BaselineScanResult checklistResult; // individual result to add to the list returned, if combined uploaded checklist
+            if (uploadedChecklist != null && uploadedChecklist.stigs != null && uploadedChecklist.stigs.Count > 0) {
+                // for each stigs[x] listing, make a new chcklist result entry
+                // for int i = 0 to < count of stigs[x] i++
+                for (int i = 0; i < uploadedChecklist.stigs.Count; i++) {
+                    singleChecklist = new V3Checklist();
+                    // copy all data but the stig[x]
+                    singleChecklist.active = uploadedChecklist.active;
+                    singleChecklist.has_path = uploadedChecklist.has_path;
+                    singleChecklist.id = uploadedChecklist.id;
+                    singleChecklist.mode = uploadedChecklist.mode;
+                    singleChecklist.target_data = uploadedChecklist.target_data;
+                    // just make it empty
+                    singleChecklist.stigs = new List<Stig>(); 
+                    // copy the stig[i] data by adding the correct by record number 1, 2, 3, 4, etc.
+                    singleChecklist.stigs.Add(uploadedChecklist.stigs.Skip(i).First());
+
+                    singleChecklist.title = singleChecklist.stigs.First().stig_name.Trim();
+                    if (string.IsNullOrEmpty(singleChecklist.title))
+                        continue; // skip it and go to the next one
+                    singleChecklist.title = singleChecklist.title.Replace("SCAP Benchmark","").Replace(" SCAP","")
+                            .Replace("Security Technical Implementation Guide", "STIG");
+                    if (singleChecklist.title.EndsWith(" (STIG)"))
+                        singleChecklist.title = singleChecklist.title.Replace(" (STIG)", "");
+                    if (singleChecklist.title.IndexOf("- NIWC") > 0) {
+                        // remove the NIWC Enhanced type of ending
+                        singleChecklist.title = singleChecklist.title.Substring(0, singleChecklist.title.IndexOf("- NIWC")).Trim();
+                    }
+                    if (singleChecklist.title.IndexOf(" ::") > 0) {
+                        // remove the NIWC Enhanced type of ending
+                        singleChecklist.title = singleChecklist.title.Substring(0, singleChecklist.title.IndexOf(" ::")).Trim();
+                    }
+                    // default for this type
+                    checklistResult = new BaselineScanResult(){checklistType = ChecklistType.JSON}; 
+                    // put into a string into the object
+                    checklistResult.rawChecklist = JsonConvert.SerializeObject(singleChecklist); 
+                    // add to the listing
+                    checklistRecordsResult.Add(checklistResult);
+                }
+            }            
+            return checklistRecordsResult;
+        }
+        #endregion
     }
 }

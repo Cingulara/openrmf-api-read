@@ -61,7 +61,7 @@ namespace openrmf_read_api.Controllers
                     var result = ComplianceGenerator.GetSystemControls(id, checklists.ToList(), filter, pii, majorcontrol);
                     if (result != null && result.Result != null && result.Result.Count > 0) {
                         _logger.LogInformation("Called GetCompliancBySystem({0}, {1}, {2}) successfully", id, filter, pii.ToString());
-                        return Ok(result);
+                        return Ok(result.Result);
                     }
                     else {
                         _logger.LogWarning("Called GetCompliancBySystem({0}, {1}, {2}) but had no returned data", id, filter, pii.ToString());
@@ -281,7 +281,7 @@ namespace openrmf_read_api.Controllers
             if (!string.IsNullOrEmpty(cciid)) {
                 try {
                     _logger.LogInformation("Calling GetCCIItem({0})", cciid);
-                    var result = NATSClient.GetCCIItemReferences(cciid);
+                    var result = await NATSClient.GetCCIItemReferences(cciid);
                     if (result != null) {
                         _logger.LogInformation("Called GetCCIItem({0}) successfully", cciid);
                         return Ok(result);

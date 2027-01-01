@@ -12,7 +12,7 @@ using System.IO;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Authorization;
-using NATS.Client;
+using NATS.Client.Core;
 using Newtonsoft.Json;
 using System.Xml;
 
@@ -27,7 +27,7 @@ namespace openrmf_read_api.Controllers
         private readonly IArtifactRepository _artifactRepo;
         private readonly ISystemGroupRepository _systemGroupRepo;
         private readonly ILogger<SaveController> _logger;
-        private readonly IConnection _msgServer;
+        private readonly INatsClient _msgServer;
 
         public SaveController(IArtifactRepository artifactRepo, ISystemGroupRepository systemGroupRepo, ILogger<SaveController> logger, IOptions<NATSServer> msgServer)
         {
@@ -67,12 +67,12 @@ namespace openrmf_read_api.Controllers
                         var claim = this.User.Claims.Where(x => x.Type == System.Security.Claims.ClaimTypes.NameIdentifier).FirstOrDefault();
                         // publish to the openrmf delete realm the new ID passed in to remove the score
                         _logger.LogInformation("Publishing the openrmf.checklist.delete message for {0}", id);
-                        _msgServer.Publish("openrmf.checklist.delete", Encoding.UTF8.GetBytes(id));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.checklist.delete", Encoding.UTF8.GetBytes(id));
+                        await _msgServer.PingAsync();
                         // decrement the system # of checklists by 1
                         _logger.LogInformation("Publishing the openrmf.system.count.delete message for {0}", id);
-                        _msgServer.Publish("openrmf.system.count.delete", Encoding.UTF8.GetBytes(art.systemGroupId));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.system.count.delete", Encoding.UTF8.GetBytes(art.systemGroupId));
+                        await _msgServer.PingAsync();
                         _logger.LogInformation("Called DeleteArtifact({0}) successfully", id);
 
                         // publish an audit event
@@ -80,8 +80,8 @@ namespace openrmf_read_api.Controllers
                         Audit newAudit = GenerateAuditMessage(claim, "delete checklist");
                         newAudit.message = string.Format("DeleteArtifact() delete a single checklist {0}.", id);
                         newAudit.url = string.Format("DELETE /artifact/{0}", id);
-                        _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                        await _msgServer.PingAsync();
                         return Ok();
                     }
                     else
@@ -115,6 +115,7 @@ namespace openrmf_read_api.Controllers
         /// <param name="techarea">The technology area of the checklist machine</param>
         /// <param name="assettype">The asset type of the checklist machine</param>
         /// <param name="marking">The MARKING field of the checklist</param>
+        /// <param name="targetcomment">The target comment of the checklist</param>
         /// <param name="machinerole">The role of the checklist machine</param>
         /// <param name="tagList">List of tags to add to a checklist, pipe delimited</param>
         /// <param name="webordatabase">Is the checklist for a website or database</param>
@@ -130,7 +131,7 @@ namespace openrmf_read_api.Controllers
         [Authorize(Roles = "Administrator,Editor")]
         public async Task<IActionResult> UpdateChecklist(string artifactId, string systemGroupId, string hostname, string domainname,
             string techarea, string assettype, string machinerole, string tagList, string hostip, string hostmac, string webordatabase, 
-            string webdatabasesite, string webdatabaseinstance, string marking)
+            string webdatabasesite, string webdatabaseinstance, string marking, string targetcomment)
         {
             try
             {
@@ -169,22 +170,27 @@ namespace openrmf_read_api.Controllers
                     chk.ASSET.HOST_NAME = "";
                 // domain name
                 if (!string.IsNullOrEmpty(domainname))
-                    chk.ASSET.HOST_FQDN = domainname;
+                    chk.ASSET.HOST_FQDN = RecordGenerator.DecodeHTML(domainname);
                 else
                     chk.ASSET.HOST_FQDN = "";
+                // target comments
+                if (!string.IsNullOrEmpty(targetcomment))
+                    chk.ASSET.TARGET_COMMENT = RecordGenerator.DecodeHTML(targetcomment);
+                else
+                    chk.ASSET.TARGET_COMMENT = "";
                 // tech area
                 if (!string.IsNullOrEmpty(techarea))
-                    chk.ASSET.TECH_AREA = techarea;
+                    chk.ASSET.TECH_AREA = RecordGenerator.DecodeHTML(techarea);
                 else
                     chk.ASSET.TECH_AREA = "";
                 // asset type
                 if (!string.IsNullOrEmpty(assettype))
-                    chk.ASSET.ASSET_TYPE = assettype;
+                    chk.ASSET.ASSET_TYPE = RecordGenerator.DecodeHTML(assettype);
                 else
                     chk.ASSET.ASSET_TYPE = "";
                 // role
                 if (!string.IsNullOrEmpty(machinerole))
-                    chk.ASSET.ROLE = machinerole;
+                    chk.ASSET.ROLE = RecordGenerator.DecodeHTML(machinerole);
                 else
                     chk.ASSET.ROLE = "None";
 
@@ -201,22 +207,22 @@ namespace openrmf_read_api.Controllers
 
                 // marking
                 if (!string.IsNullOrEmpty(marking))
-                    chk.ASSET.MARKING = marking;
+                    chk.ASSET.MARKING = RecordGenerator.DecodeHTML(marking);
                 else 
                     chk.ASSET.MARKING = "";
 
                 // host IP and MAC
                 if (!string.IsNullOrEmpty(hostip))
-                    chk.ASSET.HOST_IP = hostip;
+                    chk.ASSET.HOST_IP = RecordGenerator.DecodeHTML(hostip);
                 else 
                     chk.ASSET.HOST_IP = "";
                 if (!string.IsNullOrEmpty(hostmac))
-                    chk.ASSET.HOST_MAC = hostmac;
+                    chk.ASSET.HOST_MAC = RecordGenerator.DecodeHTML(hostmac);
                 else 
                     chk.ASSET.HOST_MAC = "";
                 // v1.12 web or database fields displaying the title
                 if (!string.IsNullOrEmpty(webordatabase) && webordatabase == "true") {
-                    chk.ASSET.WEB_OR_DATABASE = webordatabase;
+                    chk.ASSET.WEB_OR_DATABASE = RecordGenerator.DecodeHTML(webordatabase);
                     if (webordatabase == "true") {
                         checklist.isWebDatabase = true;
                     } else {
@@ -228,7 +234,7 @@ namespace openrmf_read_api.Controllers
                     checklist.isWebDatabase = false;
                 }
                 if (!string.IsNullOrEmpty(webdatabasesite)) {
-                    chk.ASSET.WEB_DB_SITE = webdatabasesite;
+                    chk.ASSET.WEB_DB_SITE = RecordGenerator.DecodeHTML(webdatabasesite);
                     checklist.webDatabaseSite = webdatabasesite;
                 }
                 else {
@@ -236,7 +242,7 @@ namespace openrmf_read_api.Controllers
                     checklist.webDatabaseSite = "";
                 }
                 if (!string.IsNullOrEmpty(webdatabaseinstance)) {
-                    chk.ASSET.WEB_DB_INSTANCE= webdatabaseinstance;
+                    chk.ASSET.WEB_DB_INSTANCE= RecordGenerator.DecodeHTML(webdatabaseinstance);
                     checklist.webDatabaseInstance = webdatabaseinstance;
                 }
                 else {
@@ -267,10 +273,10 @@ namespace openrmf_read_api.Controllers
                 Audit newAudit = GenerateAuditMessage(claim, "update checklist data");
                 newAudit.message = string.Format("UpdateChecklist() update the system: {0}, checklist: {1}.", systemGroupId, artifactId);
                 newAudit.url = string.Format("PUT /artifact/{0}", artifactId);
-                _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
                 // update the checklist details here
-                _msgServer.Publish("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(artifactId));
-                _msgServer.Flush();
+                await _msgServer.PublishAsync("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(artifactId));
+                await _msgServer.PingAsync();
 
                 return Ok();
             }
@@ -412,11 +418,11 @@ namespace openrmf_read_api.Controllers
                     if (string.IsNullOrEmpty(severityoverride)) severityoverride = "";
                     if (string.IsNullOrEmpty(justification)) justification = "";
                     Dictionary<string, string> jsonVulnerabilityInfo = new Dictionary<string, string>();
-                    jsonVulnerabilityInfo.Add("finding_details", details);
-                    jsonVulnerabilityInfo.Add("status", status);
-                    jsonVulnerabilityInfo.Add("comments", comments);
-                    jsonVulnerabilityInfo.Add("severity_override", severityoverride);
-                    jsonVulnerabilityInfo.Add("severity_justification", justification);
+                    jsonVulnerabilityInfo.Add("finding_details", RecordGenerator.DecodeHTML(details));
+                    jsonVulnerabilityInfo.Add("status", RecordGenerator.DecodeHTML(status));
+                    jsonVulnerabilityInfo.Add("comments", RecordGenerator.DecodeHTML(comments));
+                    jsonVulnerabilityInfo.Add("severity_override", RecordGenerator.DecodeHTML(severityoverride));
+                    jsonVulnerabilityInfo.Add("severity_justification", RecordGenerator.DecodeHTML(justification));
                     jsonVulnerabilityInfo.Add("artifactId", checklistId.InternalId.ToString());
                     jsonVulnerabilityInfo.Add("systemGroupId", checklistId.systemGroupId);
                     jsonVulnerabilityInfo.Add("stigType", checklistId.stigType);
@@ -426,9 +432,9 @@ namespace openrmf_read_api.Controllers
 
                     _logger.LogInformation("UpdateChecklistVulnerability(system:{0}, checklist:{1}, Vulnerability: {2}) publishing the updated vulnerability for reporting",
                         systemGroupId, checklistId.InternalId.ToString(), vulnid);
-                    _msgServer.Publish("openrmf.checklist.save.vulnerability.update",
+                    await _msgServer.PublishAsync("openrmf.checklist.save.vulnerability.update",
                         Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(jsonVulnerabilityInfo))));
-                    _msgServer.Flush();
+                    await _msgServer.PingAsync();
 
                     // publish an audit event
                     _logger.LogInformation("UpdateChecklistVulnerability() publish an audit message on updating a system: {0}, checklist: {1}, Vulnerability: {2}.",
@@ -437,8 +443,8 @@ namespace openrmf_read_api.Controllers
                     newAudit.message = string.Format("UpdateChecklistVulnerability() update the system: {0}, checklist: {1}, Vulnerability: {2}.",
                         systemGroupId, checklistId.InternalId.ToString(), vulnid);
                     newAudit.url = string.Format("PUT /artifact/{0}/vulnid/{1}", checklistId.InternalId.ToString(), vulnid);
-                    _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                    _msgServer.Flush();
+                    await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                    await _msgServer.PingAsync();
                 }
 
                 return Ok();
@@ -480,7 +486,7 @@ namespace openrmf_read_api.Controllers
                     {
                         // get the artifact checklists's actual checklist type from DISA
                         stigType = data.SID_DATA;
-                        string rawChecklistData = NATSClient.GetArtifactByTemplateTitle(stigType);
+                        string rawChecklistData = await NATSClient.GetArtifactByTemplateTitle(stigType);
                         if (string.IsNullOrEmpty(rawChecklistData))
                         {
                             _logger.LogWarning("UpgradeChecklistRelease({0}, {1}) is not a valid ID", systemGroupId, artifactId);
@@ -516,6 +522,7 @@ namespace openrmf_read_api.Controllers
                         upgradeArtifact.CHECKLIST.ASSET.HOST_MAC = art.CHECKLIST.ASSET.HOST_MAC;
                         upgradeArtifact.CHECKLIST.ASSET.HOST_FQDN = art.CHECKLIST.ASSET.HOST_FQDN;
                         upgradeArtifact.CHECKLIST.ASSET.TECH_AREA = art.CHECKLIST.ASSET.TECH_AREA;
+                        upgradeArtifact.CHECKLIST.ASSET.TARGET_COMMENT = art.CHECKLIST.ASSET.TARGET_COMMENT;
                         upgradeArtifact.CHECKLIST.ASSET.MARKING = art.CHECKLIST.ASSET.MARKING;
                         upgradeArtifact.CHECKLIST.ASSET.TARGET_KEY = art.CHECKLIST.ASSET.TARGET_KEY;
                         upgradeArtifact.CHECKLIST.ASSET.WEB_OR_DATABASE = art.CHECKLIST.ASSET.WEB_OR_DATABASE;
@@ -577,8 +584,8 @@ namespace openrmf_read_api.Controllers
                         // update the score with eventual consistency
                         _logger.LogInformation("UpgradeChecklistRelease(system:{0}, checklist:{1}) publishing the updated checklist for scoring",
                             systemGroupId, artifactId);
-                        _msgServer.Publish("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(artifactId));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.checklist.save.update", Encoding.UTF8.GetBytes(artifactId));
+                        await _msgServer.PingAsync();
 
                         // publish an audit event
                         _logger.LogInformation("UpgradeChecklistRelease() publish an audit message on upgrading a system: {0}, checklist: {1}.",
@@ -587,8 +594,8 @@ namespace openrmf_read_api.Controllers
                         newAudit.message = string.Format("UpgradeChecklistRelease() upgraded the system: {0}, checklist: {1}.",
                             systemGroupId, artifactId);
                         newAudit.url = string.Format("POST upgradechecklist/system/{0}/artifact/{1}", systemGroupId, artifactId);
-                        _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                        await _msgServer.PingAsync();
 
                         // we are good, send the record with updated data and update the screen
                         return Ok(art);
@@ -646,12 +653,12 @@ namespace openrmf_read_api.Controllers
                         Audit newAudit = GenerateAuditMessage(claim, "delete system");
                         newAudit.message = string.Format("DeleteSystem() delete the entire system {0}.", id);
                         newAudit.url = string.Format("DELETE /system/{0}", id);
-                        _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                        await _msgServer.PingAsync();
 
                         _logger.LogInformation("DeleteSystem() Publishing the openrmf.system.delete message for {0}", id);
-                        _msgServer.Publish("openrmf.system.delete", Encoding.UTF8.GetBytes(id));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.system.delete", Encoding.UTF8.GetBytes(id));
+                        await _msgServer.PingAsync();
 
                         // get all checklists for this system and delete each one at a time, then run the publish on score delete
                         var checklists = await _artifactRepo.GetSystemArtifacts(id);
@@ -663,8 +670,8 @@ namespace openrmf_read_api.Controllers
                             {
                                 // publish to the openrmf delete realm the new ID passed in to remove the score
                                 _logger.LogInformation("DeleteSystem() Publishing the openrmf.checklist.delete message for {0}", a.InternalId.ToString());
-                                _msgServer.Publish("openrmf.checklist.delete", Encoding.UTF8.GetBytes(a.InternalId.ToString()));
-                                _msgServer.Flush();
+                                await _msgServer.PublishAsync("openrmf.checklist.delete", Encoding.UTF8.GetBytes(a.InternalId.ToString()));
+                                await _msgServer.PingAsync();
 
                                 // publish an audit event
                                 _logger.LogInformation("DeleteSystem() publish an audit message on a deleted checklist {0} on system {1}.", a.InternalId.ToString(), id);
@@ -673,8 +680,8 @@ namespace openrmf_read_api.Controllers
                                 newAudit = GenerateAuditMessage(claim, "delete checklist from a system delete");
                                 newAudit.message = string.Format("DeleteSystem() delete the checklist {0} from the system {1}.", a.InternalId.ToString(), id);
                                 newAudit.url = string.Format("DELETE /system/{0}", id);
-                                _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                                _msgServer.Flush();
+                                await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                                await _msgServer.PingAsync();
                             }
                         }
                         _logger.LogInformation("DeleteSystem() Finished deleting cleanup for System {0}", id);
@@ -754,12 +761,12 @@ namespace openrmf_read_api.Controllers
                         {
                             // publish to the openrmf delete realm the new ID passed in to remove the score
                             _logger.LogInformation("DeleteSystemChecklists() Publishing the openrmf.checklist.delete message for {0}", checklist);
-                            _msgServer.Publish("openrmf.checklist.delete", Encoding.UTF8.GetBytes(checklist));
-                            _msgServer.Flush();
+                            await _msgServer.PublishAsync("openrmf.checklist.delete", Encoding.UTF8.GetBytes(checklist));
+                            await _msgServer.PingAsync();
                             // decrement the system # of checklists by 1
                             _logger.LogInformation("DeleteSystemChecklists() Publishing the openrmf.system.count.delete message for {0}", id);
-                            _msgServer.Publish("openrmf.system.count.delete", Encoding.UTF8.GetBytes(id));
-                            _msgServer.Flush();
+                            await _msgServer.PublishAsync("openrmf.system.count.delete", Encoding.UTF8.GetBytes(id));
+                            await _msgServer.PingAsync();
 
                             // publish an audit event
                             _logger.LogInformation("DeleteSystemChecklists() publish an audit message on a deleted checklist {0} on system {1}.", checklist, id);
@@ -767,8 +774,8 @@ namespace openrmf_read_api.Controllers
                             newAudit = GenerateAuditMessage(claim, "delete checklist from list of checklists selected");
                             newAudit.message = string.Format("DeleteSystemChecklists() delete the checklist {0} from the system {1}.", checklist, id);
                             newAudit.url = string.Format("DELETE system/{0}/artifacts", id);
-                            _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                            _msgServer.Flush();
+                            await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                            await _msgServer.PingAsync();
                         }
                     }
 
@@ -874,10 +881,10 @@ namespace openrmf_read_api.Controllers
                 Audit newAudit = GenerateAuditMessage(claim, "create system");
                 newAudit.message = string.Format("CreateSystemGroup() create a new system {0}.", sg.title);
                 newAudit.url = string.Format("POST /system");
-                _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
                 if (!string.IsNullOrEmpty(rawNessusFile))
-                    _msgServer.Publish("openrmf.system.patchscan", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
-                _msgServer.Flush();
+                    await _msgServer.PublishAsync("openrmf.system.patchscan", Encoding.UTF8.GetBytes(record.InternalId.ToString()));
+                await _msgServer.PingAsync();
 
                 return Ok(record);
             }
@@ -963,8 +970,8 @@ namespace openrmf_read_api.Controllers
                         sg.title = RecordGenerator.DecodeHTML(title);
                         // if the title is different, it should change across all other checklist files
                         // publish to the openrmf update system realm the new title we can use it
-                        _msgServer.Publish("openrmf.system.update." + systemGroupId.Trim(), Encoding.UTF8.GetBytes(title));
-                        _msgServer.Flush();
+                        await _msgServer.PublishAsync("openrmf.system.update." + systemGroupId.Trim(), Encoding.UTF8.GetBytes(title));
+                        await _msgServer.PingAsync();
                     }
                 }
                 // grab the user/system ID from the token if there which is *should* always be
@@ -983,10 +990,10 @@ namespace openrmf_read_api.Controllers
                 Audit newAudit = GenerateAuditMessage(claim, "create system");
                 newAudit.message = string.Format("UpdateSystem() update the system ({0}) {1}.", sg.InternalId.ToString(), sg.title);
                 newAudit.url = string.Format("PUT /system/{0}", systemGroupId);
-                _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
                 if (!string.IsNullOrEmpty(rawNessusFile))
-                    _msgServer.Publish("openrmf.system.patchscan", Encoding.UTF8.GetBytes(systemGroupId));
-                _msgServer.Flush();
+                    await _msgServer.PublishAsync("openrmf.system.patchscan", Encoding.UTF8.GetBytes(systemGroupId));
+                await _msgServer.PingAsync();
 
                 return Ok();
             }
@@ -1044,8 +1051,8 @@ namespace openrmf_read_api.Controllers
                 Audit newAudit = GenerateAuditMessage(claim, "update system");
                 newAudit.message = string.Format("DeleteSystemPatchScanFile() update the system and remove the system package patch scan file ({0}) {1}.", sg.InternalId.ToString(), sg.title);
                 newAudit.url = string.Format("DELETE /system/{0}/patchscan", systemGroupId);
-                _msgServer.Publish("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
-                _msgServer.Flush();
+                await _msgServer.PublishAsync("openrmf.audit.save", Encoding.UTF8.GetBytes(Compression.CompressString(JsonConvert.SerializeObject(newAudit))));
+                await _msgServer.PingAsync();
 
                 return Ok();
             }

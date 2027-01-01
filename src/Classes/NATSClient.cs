@@ -3,411 +3,114 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.IO.Compression;
 using System.Text;
-using NATS.Client;
+using System.Threading;
+using System.Threading.Tasks;
+using NATS.Client.Core;
+using NATS.Net;
+using Newtonsoft.Json;
 using openrmf_read_api.Models;
 using openrmf_read_api.Models.Compliance;
-using Newtonsoft.Json;
 
 namespace openrmf_read_api.Classes
 {
     public static class NATSClient
-    {        
-        /// <summary>
-        /// Get a single checklist back by passing the ID.
-        /// </summary>
-        /// <param name="id">The artifact ID of the checklist.</param>
-        /// <returns></returns>
-        public static Score GetChecklistScore(string id)
+    {
+        #region NATS Setup
+        public static NatsOpts GetNATSOptions()
         {
-            Score score = new Score();
-
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 2000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
+            return new NatsOpts
             {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
+                Url = Environment.GetEnvironmentVariable("NATSSERVERURL") ?? NatsOpts.Default.Url,
+                MaxReconnectRetry = -1,
+                ReconnectWaitMin = TimeSpan.FromSeconds(2),
+                ReconnectWaitMax = TimeSpan.FromSeconds(2),
+                ReconnectJitter = TimeSpan.Zero,
+                Name = "openrmf-api-read"
             };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-
-            Msg reply = c.Request("openrmf.score.read", Encoding.UTF8.GetBytes(id), 10000); // publish to get this Artifact checklist back via ID
-            c.Flush();
-            // save the reply and get back the checklist score
-            if (reply != null) {
-                score = JsonConvert.DeserializeObject<Score>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                return score;
-            }
-            c.Close();
-            return score;
         }
 
-        /// <summary>
-        /// Return a list of Vulnerability IDs based on the control passed in. Matches CCI to VULN IDs.
-        /// </summary>
-        /// <param name="control">The major control to filter the Vulnerability IDs.</param>
-        /// <returns></returns>
-        public static List<string> GetCCIListing(string control){
-            // get the result ready to receive the info and send on
-            List<string> listing = new List<string>();
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 2000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
-            };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-            
-            // send the message with data of the control as the only payload (small)
-            Msg reply = c.Request("openrmf.compliance.cci.control", Encoding.UTF8.GetBytes(control), 10000);
-            // save the reply and get back the checklist to score
-            if (reply != null) {
-                listing = JsonConvert.DeserializeObject<List<string>>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                c.Close();
-                return listing;
-            }
-            c.Close();
-            return listing;
-        }
-
-        /// <summary>
-        /// Get a listing of all checklists and their scores back from the Score MSG client
-        /// </summary>
-        /// <param name="systemGroupId">The system ID for all of the checklists.</param>
-        /// <returns></returns>
-        public static List<Score> GetSystemScores(string systemGroupId)
+        public static NatsClient GetNATSClient()
         {
-            List<Score> score = new List<Score>();
+            var natsClient = new NatsClient(GetNATSOptions());
+            var connection = natsClient.Connection;
+            var hasConnected = 0;
 
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 2000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
+            connection.ServerError += (sender, args) =>
             {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
+                Console.WriteLine($"NATS server error: {args.Error}");
+                return ValueTask.CompletedTask;
             };
 
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
+            connection.ConnectionOpened += (sender, args) =>
             {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
+                var eventName = Interlocked.Exchange(ref hasConnected, 1) == 0
+                    ? "Connection opened"
+                    : "Connection reconnected";
+                Console.WriteLine($"NATS {eventName}: {args}");
+                return ValueTask.CompletedTask;
             };
 
-            opts.ClosedEventHandler += (sender, events) =>
+            connection.ConnectionDisconnected += (sender, args) =>
             {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
+                Console.WriteLine($"NATS connection disconnected: {args}");
+                return ValueTask.CompletedTask;
             };
 
-            opts.ReconnectedEventHandler += (sender, events) =>
+            connection.ReconnectFailed += (sender, args) =>
             {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
+                Console.WriteLine($"NATS reconnect attempt failed: {args}");
+                return ValueTask.CompletedTask;
             };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-
-            Msg reply = c.Request("openrmf.scores.system", Encoding.UTF8.GetBytes(systemGroupId), 10000); // publish to get this system's scores back
-            c.Flush();
-            // save the reply and get back the checklist score
-            if (reply != null) {
-                score = JsonConvert.DeserializeObject<List<Score>>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                return score;
-            }
-            c.Close();
-            return score;
+            return natsClient;
         }
+        #endregion
 
-        /// <summary>
-        /// Return a list of CCI Items to use for generating compliance
-        /// </summary>
-        /// <returns></returns>
-        public static List<CciItem> GetCCIListing(){
-            // get the result ready to receive the info and send on
-            List<CciItem> cciItems = new List<CciItem>();
-            
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 1000;
-            opts.Name = "openrmf-api-compliance";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
-            };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-            
-            // send the message with the subject, no data needed
-            Msg reply = c.Request("openrmf.compliance.cci", Encoding.UTF8.GetBytes(JsonConvert.SerializeObject("")), 3000);
-            // save the reply and get back the checklist to score
-            if (reply != null) {
-                cciItems = JsonConvert.DeserializeObject<List<CciItem>>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                c.Close();
-                return cciItems;
-            }
-            c.Close();
-            return cciItems;
-        }
- 
-        /// <summary>
-        /// Return a list of controls based on filter and PII
-        /// </summary>
-        /// <param name="impactlevel">The impact level of the controls to return.</param>
-        /// <param name="pii">Boolean to return the PII elements or not.</param>
-        /// <returns></returns>
-        public static List<ControlSet> GetControlRecords(string impactlevel, bool pii){
-            // get the result ready to receive the info and send on
-            List<ControlSet> controls = new List<ControlSet>();
-            // setup the filter for impact level and PII for controls
-            Filter controlFilter = new Filter() {impactLevel = impactlevel, pii = pii};
-            
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 1000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
-            };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-
-            // send the message with data of the filter serialized
-            Msg reply = c.Request("openrmf.controls", Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(controlFilter)), 3000);
-            // save the reply and get back the checklist to score
-            if (reply != null) {
-                controls = JsonConvert.DeserializeObject<List<ControlSet>>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                c.Close();
-                return controls;
-            }
-            c.Close();
-            return controls;
-        }
-
-        /// <summary>
-        /// Return a CCI Item record with the title and references
-        /// </summary>
-        /// <returns></returns>
-        public static CciItem GetCCIItemReferences(string cciId){
-            // get the result ready to receive the info and send on
-            CciItem cciItem = new CciItem();
-            
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 1000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
-            };
-
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
-
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
-
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
-            
-            // send the message with the subject, passing in the CCI number/id
-            Msg reply = c.Request("openrmf.compliance.cci.references", Encoding.UTF8.GetBytes(cciId), 10000);
-            // save the reply and get back the checklist to score
-            if (reply != null) {
-                cciItem = JsonConvert.DeserializeObject<CciItem>(Compression.DecompressString(Encoding.UTF8.GetString(reply.Data)));
-                c.Close();
-                return cciItem;
-            }
-            c.Close();
-            return cciItem;
-        }
-
-        /// <summary>
-        /// Get a single template back by passing the title or id.
-        /// </summary>
-        /// <param name="title">The title of the Template for the checklist.</param>
-        /// <returns></returns>
-        public static string GetArtifactByTemplateTitle(string title)
+        private static async Task<string> RequestAsync(string subject, string payload, int timeoutMilliseconds)
         {
-            string rawChecklist = "";
-            
-            // Create a new connection factory to create a connection.
-            ConnectionFactory cf = new ConnectionFactory();
-            // add the options for the server, reconnecting, and the handler events
-            Options opts = ConnectionFactory.GetDefaultOptions();
-            opts.MaxReconnect = -1;
-            opts.ReconnectWait = 2000;
-            opts.Name = "openrmf-api-read";
-            opts.Url = Environment.GetEnvironmentVariable("NATSSERVERURL");
-            opts.AsyncErrorEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("NATS client error. Server: {0}. Message: {1}. Subject: {2}", events.Conn.ConnectedUrl, events.Error, events.Subscription.Subject));
-            };
+            await using var client = GetNATSClient();
+            var reply = await client.RequestAsync<byte[], byte[]>(
+                subject,
+                Encoding.UTF8.GetBytes(payload),
+                replyOpts: new NatsSubOpts { Timeout = TimeSpan.FromMilliseconds(timeoutMilliseconds) });
+            reply.EnsureSuccess();
+            return Compression.DecompressString(Encoding.UTF8.GetString(reply.Data));
+        }
 
-            opts.ServerDiscoveredEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("A new server has joined the cluster: {0}", events.Conn.DiscoveredServers));
-            };
+        public static async Task<Score> GetChecklistScore(string id)
+        {
+            return JsonConvert.DeserializeObject<Score>(await RequestAsync("openrmf.score.read", id, 10000));
+        }
 
-            opts.ClosedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Closed: {0}", events.Conn.ConnectedUrl));
-            };
+        public static async Task<List<string>> GetCCIListing(string control)
+        {
+            return JsonConvert.DeserializeObject<List<string>>(await RequestAsync("openrmf.compliance.cci.control", control, 10000));
+        }
 
-            opts.ReconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Reconnected: {0}", events.Conn.ConnectedUrl));
-            };
+        public static async Task<List<Score>> GetSystemScores(string systemGroupId)
+        {
+            return JsonConvert.DeserializeObject<List<Score>>(await RequestAsync("openrmf.scores.system", systemGroupId, 10000));
+        }
 
-            opts.DisconnectedEventHandler += (sender, events) =>
-            {
-                Console.WriteLine(string.Format("Connection Disconnected: {0}", events.Conn.ConnectedUrl));
-            };
-            
-            // Creates a live connection to the NATS Server with the above options
-            IConnection c = cf.CreateConnection(opts);
+        public static async Task<List<CciItem>> GetCCIListing()
+        {
+            return JsonConvert.DeserializeObject<List<CciItem>>(await RequestAsync("openrmf.compliance.cci", JsonConvert.SerializeObject(""), 3000));
+        }
 
-            Msg reply = c.Request("openrmf.template.read", Encoding.UTF8.GetBytes(title), 10000); // publish to get this Artifact checklist back via ID
-            c.Flush();
-            // save the reply and get back the checklist score
-            if (reply != null) {
-                rawChecklist = Compression.DecompressString(Encoding.UTF8.GetString(reply.Data));
-            }
-            c.Close();
-            return rawChecklist;
+        public static async Task<List<ControlSet>> GetControlRecords(string impactlevel, bool pii)
+        {
+            var filter = new Filter { impactLevel = impactlevel, pii = pii };
+            return JsonConvert.DeserializeObject<List<ControlSet>>(await RequestAsync("openrmf.controls", JsonConvert.SerializeObject(filter), 3000));
+        }
+
+        public static async Task<CciItem> GetCCIItemReferences(string cciId)
+        {
+            return JsonConvert.DeserializeObject<CciItem>(await RequestAsync("openrmf.compliance.cci.references", cciId, 10000));
+        }
+
+        public static Task<string> GetArtifactByTemplateTitle(string title)
+        {
+            return RequestAsync("openrmf.template.read", title, 10000);
         }
     }
 }
