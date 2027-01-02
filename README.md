@@ -1,7 +1,7 @@
 ![.NET Core Build and Test](https://github.com/Cingulara/openrmf-api-read/workflows/.NET%20Core%20Build%20and%20Test/badge.svg)
 
 # openrmf-api-read
-This is the openRMF Read API for reading a checklist and all its metadata we store. It has two calls.
+This is the openRMF Read API for reading a checklist and all its metadata we store. It has a few calls.
 
 * GET to / to list all records
 * GET to /artifact/{id} to get a checklist record
@@ -56,9 +56,5 @@ More will follow as this expands for auditing, logging, etc.
 * this is the default and lets you run a NATS server version 1.2.0 (as of 8/2018)
 * just runs in memory and no streaming (that is separate)
 
-## Using Jaeger
-
-The Jaeger Client is https://github.com/jaegertracing/jaeger-client-csharp. We use defaults but you can specify ENV for configuration.
-
-## .NET Core 3.1
-Need to at a minimum use the `mcr.microsoft.com/dotnet/core/aspnet:3.1` image to run this.
+## .NET 10
+Need to at a minimum use the `mcr.microsoft.com/dotnet/sdk:10.0` image to run this.
